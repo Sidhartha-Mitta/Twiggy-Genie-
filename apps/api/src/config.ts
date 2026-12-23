@@ -25,6 +25,15 @@ const Env = z.object({
   /** Set when running behind a proxy (Render, Fly, Railway) so rate limits see real client IPs. */
   TRUST_PROXY: bool.default(false),
   NODE_ENV: z.string().default("development"),
+  /** Genie (the web agent). Credentials: ANTHROPIC_API_KEY, or an `ant auth login` profile. */
+  GENIE_MODEL: z.string().default("claude-opus-5-5"),
+  GENIE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+  /** Model calls allowed per user message before Genie stops and says so. */
+  GENIE_MAX_STEPS: z.coerce.number().int().min(1).max(40).default(12),
+  /** Opt into server-side refusal fallbacks (Claude API only). */
+  GENIE_FALLBACKS: bool.default(true),
+  /** Built web app to serve at / (production). Empty = do not serve it. */
+  WEB_DIST: z.string().default(""),
 });
 
 export type Config = {
@@ -41,6 +50,8 @@ export type Config = {
   evalTokenTtlMs: number;
   trustProxy: boolean;
   isProduction: boolean;
+  genie: { model: string; effort: "low" | "medium" | "high" | "xhigh" | "max"; maxSteps: number; fallbacks: boolean };
+  webDist: string;
 };
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
@@ -61,5 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     evalTokenTtlMs: e.EVAL_TOKEN_TTL_HOURS * 3_600_000,
     trustProxy: e.TRUST_PROXY,
     isProduction: e.NODE_ENV === "production",
+    genie: { model: e.GENIE_MODEL, effort: e.GENIE_EFFORT, maxSteps: e.GENIE_MAX_STEPS, fallbacks: e.GENIE_FALLBACKS },
+    webDist: e.WEB_DIST,
   };
 }

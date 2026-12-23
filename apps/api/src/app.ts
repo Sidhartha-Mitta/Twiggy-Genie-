@@ -1,4 +1,6 @@
 import "./polyfills";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
@@ -9,6 +11,7 @@ import { loadConfig, type Config } from "./config";
 import { EventBus, type AppContext } from "./context";
 import { errorHandler } from "./http/errors";
 import { apiRouter } from "./http/routes";
+import { genieRouter } from "./agent/http";
 import { mcpRouter } from "./mcp/http";
 
 export function createApp(ctx: AppContext) {
@@ -20,10 +23,15 @@ export function createApp(ctx: AppContext) {
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
 
-  app.get("/", (_req, res) => {
-    res.json({ name: "Twiggy", api: "/api", mcp: "/mcp", health: "/api/health" });
-  });
-  app.use("/api", cors({ origin: ctx.config.corsOrigins, credentials: true }), apiRouter(ctx));
+  const webDist = ctx.config.webDist ? path.resolve(ctx.config.webDist) : "";
+  const serveWeb = Boolean(webDist && existsSync(path.join(webDist, "index.html")));
+  if (!serveWeb) {
+    app.get("/", (_req, res) => {
+      res.json({ name: "Twiggy", api: "/api", mcp: "/mcp", health: "/api/health" });
+    });
+  }
+  const apiCors = cors({ origin: ctx.config.corsOrigins, credentials: true });
+  app.use("/api", apiCors, apiRouter(ctx), genieRouter(ctx));
   app.use(
     "/mcp",
     cors({
@@ -33,6 +41,14 @@ export function createApp(ctx: AppContext) {
     }),
     mcpRouter(ctx),
   );
+  if (serveWeb) {
+    // The Genie web app: static assets, and index.html for client-side routes.
+    app.use(express.static(webDist, { index: "index.html", maxAge: "1h" }));
+    app.use((req, res, next) => {
+      if (req.method !== "GET" || req.path.startsWith("/api") || req.path.startsWith("/mcp")) return next();
+      res.sendFile(path.join(webDist, "index.html"));
+    });
+  }
   app.use((_req, res) => {
     res.status(404).json({ error: { code: "NOT_FOUND", message: "No such route." } });
   });

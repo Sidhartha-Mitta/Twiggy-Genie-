@@ -3,6 +3,7 @@ import type { OrderStatus } from "@twiggy/core";
 import type { Db } from "@twiggy/db";
 import type { Catalog } from "./catalog";
 import type { Config } from "./config";
+import type { ModelClient } from "./agent/model";
 
 export interface OrderStatusEvent {
   orderId: string;
@@ -30,4 +31,6 @@ export interface AppContext {
   bus: EventBus;
   /** Injectable clock, so tests can pin opening hours and expiry. */
   now: () => Date;
+  /** Genie's model; tests inject a scripted one. Defaults to Claude. */
+  genie?: { model?: ModelClient };
 }

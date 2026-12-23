@@ -81,6 +81,14 @@ export function apiRouter(ctx: AppContext): Router {
     res.status(201).json(await createEvalUser(ctx, EvalTokenInput.parse(req.body ?? {})));
   });
 
+  /** One-click demo account for the web app: same as an eval user, signed in with a cookie. */
+  r.post("/auth/demo", limiter(20), async (req, res) => {
+    if (!ctx.config.evalTokensEnabled) throw new DomainError("NOT_FOUND", "Demo accounts are disabled on this server.");
+    const body = { diet: "veg", allergens: [], city: "Bengaluru", budget: 500, ...(req.body ?? {}) };
+    const u = await createEvalUser(ctx, { ...EvalTokenInput.parse(body), name: "Guest" });
+    sendSession(res, 201, { token: u.token, user_id: u.user_id, expires_at: u.expires_at });
+  });
+
   /* ------------------------------------------------------------- me */
 
   r.get("/me", auth, async (req, res) => {
