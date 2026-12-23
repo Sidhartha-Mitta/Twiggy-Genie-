@@ -50,15 +50,23 @@ export const profiles = pgTable("profiles", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check("profiles_budget_positive", sql`${t.budget} IS NULL OR ${t.budget} > 0`)]);
 
-/** Opaque bearer tokens for MCP and API clients. Only the SHA-256 hash is stored. */
+export const tokenKindEnum = pgEnum("token_kind", ["session", "personal", "eval"]);
+
+/**
+ * Opaque bearer tokens: web sessions, personal MCP tokens and eval tokens share one
+ * mechanism, so `/api` and `/mcp` have one auth path. Only the SHA-256 hash is stored.
+ */
 export const apiTokens = pgTable("api_tokens", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   tokenHash: text("token_hash").notNull().unique(),
+  kind: tokenKindEnum("kind").notNull().default("personal"),
   /** First characters of the token, so users can tell tokens apart in the UI. */
   prefix: text("prefix").notNull(),
   label: text("label").notNull().default("default"),
   createdAt: createdAt(),
+  /** Null = does not expire (personal tokens, until revoked). */
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
 }, (t) => [index("api_tokens_user_idx").on(t.userId)]);

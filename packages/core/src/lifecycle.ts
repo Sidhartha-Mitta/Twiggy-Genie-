@@ -40,10 +40,11 @@ export function assertTransition(from: OrderStatus, to: OrderStatus): void {
  */
 export function minutesInStatus(s: OrderStatus, order: { prepMinutes: number; travelMinutes: number }): number | null {
   switch (s) {
+    // PLACED + ACCEPTED together form the cancellation window (3 real minutes at SIM_SPEED=1).
     case "PLACED":
-      return 0.5;
-    case "ACCEPTED":
       return 1;
+    case "ACCEPTED":
+      return 2;
     case "PREPARING":
       return order.prepMinutes;
     case "OUT_FOR_DELIVERY":
