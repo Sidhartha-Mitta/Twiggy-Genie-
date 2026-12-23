@@ -19,13 +19,14 @@
     "db:setup": "npm run db:migrate && npm run db:seed",
     "test": "vitest run --project unit",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/core && tsc -p packages/db && tsc -p apps/api && tsc -p apps/web",
+    "typecheck": "tsc -p packages/core && tsc -p packages/db && tsc -p apps/api && tsc -p apps/web && tsc -p evals",
     "dev:api": "npm run dev -w @twiggy/api",
     "start:api": "npm run start -w @twiggy/api",
     "dev:web": "npm run dev -w @twiggy/web",
     "build:web": "npm run build -w @twiggy/web",
     "test:integration": "vitest run --project integration",
-    "test:all": "vitest run"
+    "test:all": "vitest run",
+    "eval": "tsx evals/run.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",
