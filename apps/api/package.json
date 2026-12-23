@@ -12,16 +12,17 @@
     "start": "tsx src/main.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@twiggy/core": "*",
     "@twiggy/db": "*",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
+    "dotenv": "^16.4.0",
     "drizzle-orm": "^0.45.0",
     "express": "^5.1.0",
     "express-rate-limit": "^8.0.0",
     "helmet": "^8.1.0",
-    "zod": "^4.0.0",
-    "dotenv": "^16.4.0"
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.8",

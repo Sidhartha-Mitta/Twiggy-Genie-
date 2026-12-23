@@ -1,3 +1,4 @@
+import "./polyfills";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
@@ -8,6 +9,7 @@ import { loadConfig, type Config } from "./config";
 import { EventBus, type AppContext } from "./context";
 import { errorHandler } from "./http/errors";
 import { apiRouter } from "./http/routes";
+import { mcpRouter } from "./mcp/http";
 
 export function createApp(ctx: AppContext) {
   const app = express();
@@ -15,11 +17,22 @@ export function createApp(ctx: AppContext) {
   if (ctx.config.trustProxy) app.set("trust proxy", 1);
 
   app.use(helmet());
-  app.use(cors({ origin: ctx.config.corsOrigins, credentials: true }));
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
 
-  app.use("/api", apiRouter(ctx));
+  app.get("/", (_req, res) => {
+    res.json({ name: "Twiggy", api: "/api", mcp: "/mcp", health: "/api/health" });
+  });
+  app.use("/api", cors({ origin: ctx.config.corsOrigins, credentials: true }), apiRouter(ctx));
+  app.use(
+    "/mcp",
+    cors({
+      origin: ctx.config.mcpAllowedOrigins,
+      allowedHeaders: ["authorization", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id"],
+      exposedHeaders: ["mcp-session-id", "www-authenticate"],
+    }),
+    mcpRouter(ctx),
+  );
   app.use((_req, res) => {
     res.status(404).json({ error: { code: "NOT_FOUND", message: "No such route." } });
   });

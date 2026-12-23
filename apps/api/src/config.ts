@@ -9,6 +9,8 @@ const Env = z.object({
   DATABASE_URL: z.string().default("postgres://twiggy:twiggy@localhost:5433/twiggy"),
   /** Comma-separated origins allowed to call the API from a browser (the Genie web app). */
   CORS_ORIGINS: z.string().default("http://localhost:3001"),
+  /** Browser origins allowed to call /mcp (MCP Inspector runs on 6274). Native clients send no Origin. */
+  MCP_ALLOWED_ORIGINS: z.string().default("http://localhost:6274,http://127.0.0.1:6274"),
   /** Enforce restaurant open_hours (IST) on top of the is_open flag. */
   ENFORCE_OPEN_HOURS: bool.default(true),
   /** Restaurants further than this from the delivery address cannot take the order. 0 disables the check. */
@@ -29,6 +31,7 @@ export type Config = {
   port: number;
   databaseUrl: string;
   corsOrigins: string[];
+  mcpAllowedOrigins: string[];
   enforceOpenHours: boolean;
   maxDeliveryKm: number;
   simSpeed: number;
@@ -40,12 +43,15 @@ export type Config = {
   isProduction: boolean;
 };
 
+const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const e = Env.parse(env);
   return {
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
-    corsOrigins: e.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean),
+    corsOrigins: list(e.CORS_ORIGINS),
+    mcpAllowedOrigins: [...list(e.MCP_ALLOWED_ORIGINS), ...list(e.CORS_ORIGINS)],
     enforceOpenHours: e.ENFORCE_OPEN_HOURS,
     maxDeliveryKm: e.MAX_DELIVERY_KM,
     simSpeed: e.SIM_SPEED,
