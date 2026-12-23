@@ -15,12 +15,12 @@ data/              the provided dataset (restaurants, dishes, intents)
 packages/core      pure domain rules: diet/allergen checks, ETA, opening hours,
                    prompt-injection filter, confirmation ids, order lifecycle
 packages/db        Postgres schema (Drizzle), migrations, dataset seed
-apps/api           Commerce REST API (Express), auth, order simulator; MCP server from phase 3
+apps/api           Commerce REST API (Express), auth, order simulator, and the MCP server at /mcp
 ```
 
 ## Quick start
 
-Requires Node ≥ 18.18 and Docker.
+Requires Node ≥ 18.18 (22 recommended; the deployed image uses 22) and Docker.
 
 ```bash
 npm install
@@ -89,6 +89,89 @@ runs it ten times faster for demos. Tracking an order also brings it up to date,
 | `SIM_SPEED` | 1 | Order simulator speed multiplier |
 | `EVAL_TOKENS_ENABLED` | true | Turn off `/api/eval/token` |
 | `CORS_ORIGINS` | http://localhost:3001 | Browser origins allowed to call the API |
+| `MCP_ALLOWED_ORIGINS` | http://localhost:6274 | Extra browser origins allowed to call `/mcp` (MCP Inspector UI) |
+
+## MCP server
+
+Remote MCP over **Streamable HTTP** at `/mcp`, authenticated per user with a bearer token
+(`Authorization: Bearer twg_…`). Get one from `POST /api/eval/token` (above) or, for a real account,
+`POST /api/me/tokens`. The server is stateless: every request is bound to the user behind its token, and the
+user id never comes from tool arguments.
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Filters: query, cuisine, veg_only, max_price, min_rating, max_eta_minutes, min/max_spice, sort_by. Only dishes safe for the user. |
+| `get_menu` | Full menu; every dish marked `available_to_you`, with reasons when not |
+| `add_to_cart` | Refuses allergens, diet breaks, closed restaurants, out-of-area restaurants |
+| `view_cart` | Items, totals, ETA, address, blocking issues |
+| `preview_order` | Validates and prices the cart, returns a `confirmation_id` (5 min, single use) |
+| `place_order` | Requires that `confirmation_id`; above ₹2,000 or the user's budget also `acknowledged_total` |
+| `track_order` | Status, timeline, minutes remaining (latest order if no id) |
+| `cancel_order` | Only before PREPARING |
+| `update_cart_item`, `clear_cart`, `list_my_orders`, `get_my_profile` | Helpers for multi-turn edits ("make it two") and reorders |
+
+Every tool has a typed input and output schema. Refusals come back as tool errors (`isError: true`) whose text is
+`CODE: human-readable reason`, e.g. `ALLERGEN_CONFLICT: Lemon Rice (Regular) contains peanut, which you are allergic to.`;
+the code is also in `_meta["twiggy/error"]`.
+
+### Connecting a client
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:4000/api/eval/token -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' | jq -r .token)
+```
+
+**MCP Inspector** (needs Node 22+):
+
+```bash
+npx @modelcontextprotocol/inspector --cli http://localhost:4000/mcp --transport http \
+  --header "Authorization: Bearer $TOKEN" --method tools/list
+# or the UI: npx @modelcontextprotocol/inspector, choose "Streamable HTTP", URL http://localhost:4000/mcp,
+# and add the Authorization header.
+```
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http twiggy http://localhost:4000/mcp --header "Authorization: Bearer $TOKEN"
+```
+
+**Claude Desktop** (`claude_desktop_config.json`, via the `mcp-remote` bridge):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://localhost:4000/mcp", "--header", "Authorization: Bearer twg_..."]
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": { "url": "http://localhost:4000/mcp", "headers": { "Authorization": "Bearer twg_..." } }
+  }
+}
+```
+
+### Security
+
+- Tokens are 32 random bytes, stored only as SHA-256 hashes; revocable; eval and session tokens expire after 7 days.
+- Browser requests to `/mcp` from origins not in `MCP_ALLOWED_ORIGINS` get 403 (DNS-rebinding protection).
+  Native clients send no `Origin` and are unaffected.
+- 240 requests per minute per token.
+- No tool accepts an address, a user id or a price, so restaurant text cannot redirect an order or change what is charged.
+
+## Deployment
+
+`Dockerfile` builds the API + MCP server (Node 22). On start it migrates and seeds (both idempotent), then serves
+`/api` and `/mcp` on `$PORT`. `render.yaml` is a Render blueprint: set `DATABASE_URL` to a Neon or Supabase Postgres
+connection string and `CORS_ORIGINS` to the Genie web app's URL.
 
 ## Safety rules (enforced in code, `packages/core`)
 
