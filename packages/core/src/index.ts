@@ -9,3 +9,4 @@ export * from "./pricing";
 export * from "./confirmation";
 export * from "./lifecycle";
 export * from "./cart";
+export * from "./consent";

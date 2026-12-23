@@ -29,6 +29,9 @@ export const ERROR_CODES = [
   "ORDER_NOT_FOUND",
   "ORDER_NOT_CANCELLABLE",
   "INVALID_TRANSITION",
+  "CONVERSATION_BUSY",
+  "LLM_NOT_CONFIGURED",
+  "LLM_ERROR",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
