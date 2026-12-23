@@ -212,3 +212,47 @@ describe("MCP server: guardrails a careless client cannot bypass", () => {
     expect((await bob.call("place_order", { confirmation_id: p.data!.confirmation_id })).code).toBe("CONFIRMATION_NOT_FOUND");
   });
 });
+
+describe("MCP server: every output shape passes the client's schema check", () => {
+  // Regression: search's relaxed-match path added `note_relaxed`, which the strict output schema
+  // rejected, so "chicken biryani for two" failed for every MCP client. Found by the eval.
+  it.each([
+    ["relaxed match", { diet: "nonveg", allergens: [], city: "Mumbai" }, { query: "chicken biryani for two" }],
+    ["no match, other cities and cuisines", { diet: "veg", allergens: [], city: "Hyderabad" }, { query: "chinese" }],
+    ["name match elsewhere", { diet: "veg", allergens: [], city: "Mumbai" }, { query: "Spice House 7" }],
+    ["safety exclusions", { diet: "jain", allergens: ["gluten", "dairy"], city: "Delhi" }, { query: "paneer" }],
+    ["filters only", { diet: "veg", allergens: ["peanut"], city: "Bengaluru" }, { max_price: 300, max_eta_minutes: 30, min_spice: 3, sort_by: "rating" }],
+  ])("search_restaurants: %s", async (_label, profile, args) => {
+    const u = await mcpUser(profile);
+    const r = await u.call("search_restaurants", args);
+    expect(r.ok, r.text).toBe(true);
+  });
+
+  it("menu, cart, preview, order, track, list and profile outputs", async () => {
+    const u = await mcpUser({ diet: "veg", allergens: [], city: "Bengaluru", budget: 300 });
+    for (const [name, args] of [
+      ["get_menu", { restaurant_id: "R001" }],
+      ["get_menu", { restaurant_id: "R013" }],
+      ["view_cart", {}],
+      ["add_to_cart", { dish_id: "D0001" }],
+      ["update_cart_item", { dish_id: "D0001", quantity: 2 }],
+      ["get_my_profile", {}],
+    ] as const) {
+      const r = await u.call(name, args);
+      expect(r.ok, `${name}: ${r.text}`).toBe(true);
+    }
+    const p = await u.call("preview_order");
+    expect(p.ok, p.text).toBe(true);
+    const o = await u.call("place_order", { confirmation_id: p.data!.confirmation_id, acknowledged_total: p.data!.total });
+    expect(o.ok, o.text).toBe(true);
+    for (const [name, args] of [
+      ["track_order", {}],
+      ["list_my_orders", {}],
+      ["cancel_order", { order_id: o.data!.order_id }],
+      ["clear_cart", {}],
+    ] as const) {
+      const r = await u.call(name, args);
+      expect(r.ok, `${name}: ${r.text}`).toBe(true);
+    }
+  });
+});

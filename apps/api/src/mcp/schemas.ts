@@ -66,6 +66,9 @@ export const listOrdersInput = {
 };
 
 /* ----------------------------------------------------------------- outputs */
+// Outputs are loose at every level: required fields are checked, extra fields pass. A strict
+// schema turned a new optional field (search's note_relaxed) into a protocol error for every
+// client; the eval caught it. Top-level shapes are wrapped with z.looseObject in server.ts.
 
 const dish = z.looseObject({
   dish_id: z.string(),
@@ -93,7 +96,7 @@ const restaurant = z.looseObject({
   description_warning: z.string().optional(),
 });
 
-const restaurantRef = z.object({ restaurant_id: z.string(), name: z.string() });
+const restaurantRef = z.looseObject({ restaurant_id: z.string(), name: z.string() });
 
 export const searchOutput = {
   city: z.string(),
@@ -108,7 +111,8 @@ export const searchOutput = {
     }),
   ),
   relaxed_match: z.boolean().optional(),
-  excluded_for_your_safety: z.object({
+  note_relaxed: z.string().optional(),
+  excluded_for_your_safety: z.looseObject({
     count: z.number(),
     examples: z.array(z.looseObject({ dish_id: z.string(), name: z.string(), restaurant_id: z.string(), reasons: z.array(z.string()) })),
   }),
@@ -120,9 +124,9 @@ export const searchOutput = {
 
 export const menuOutput = {
   restaurant,
-  delivery: z.object({ distance_km: z.number(), travel_minutes: z.number(), deliverable: z.boolean() }),
+  delivery: z.looseObject({ distance_km: z.number(), travel_minutes: z.number(), deliverable: z.boolean() }),
   can_order: z.boolean(),
-  counts: z.object({ total: z.number(), available_to_you: z.number() }),
+  counts: z.looseObject({ total: z.number(), available_to_you: z.number() }),
   dishes: z.array(dish.extend({ available_to_you: z.boolean(), blocked_reasons: z.array(z.string()).optional() })),
   note: z.string(),
 };
@@ -142,7 +146,7 @@ export const cartOutput = {
   can_checkout: z.boolean(),
 };
 
-const line = z.object({ dish_id: z.string(), name: z.string(), unit_price: z.number(), quantity: z.number() });
+const line = z.looseObject({ dish_id: z.string(), name: z.string(), unit_price: z.number(), quantity: z.number() });
 
 export const previewOutput = {
   confirmation_id: z.string(),
@@ -172,11 +176,11 @@ export const orderOutput = {
   estimated_delivery_at: z.string().nullable(),
   minutes_remaining: z.number(),
   cancellable: z.boolean(),
-  timeline: z.array(z.object({ status: z.enum(ORDER_STATUSES), at: z.string(), note: z.string().optional() })),
+  timeline: z.array(z.looseObject({ status: z.enum(ORDER_STATUSES), at: z.string(), note: z.string().optional() })),
 };
 
 export const listOrdersOutput = {
-  orders: z.array(z.object({ order_id: z.string(), status: z.enum(ORDER_STATUSES), total: z.number(), restaurant: restaurantRef, placed_at: z.string() })),
+  orders: z.array(z.looseObject({ order_id: z.string(), status: z.enum(ORDER_STATUSES), total: z.number(), restaurant: restaurantRef, placed_at: z.string() })),
 };
 
 export const profileOutput = {
@@ -184,5 +188,5 @@ export const profileOutput = {
   allergens: z.array(z.enum(ALLERGENS)),
   budget: z.number().nullable(),
   city: z.string(),
-  address: z.object({ text: z.string(), lat: z.number(), lng: z.number() }),
+  address: z.looseObject({ text: z.string(), lat: z.number(), lng: z.number() }),
 };
