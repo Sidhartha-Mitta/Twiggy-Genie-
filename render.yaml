@@ -1,4 +1,4 @@
-# Render blueprint for the Twiggy API + MCP server.
+# Render blueprint: the Twiggy API, the MCP server and the Genie web app in one service.
 # Postgres: use Neon or Supabase and paste its connection string as DATABASE_URL (with ?sslmode=require).
 services:
   - type: web
@@ -9,8 +9,12 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
-      - key: CORS_ORIGINS
-        sync: false # the Genie web app's URL, e.g. https://twiggy-genie.vercel.app
+      - key: ANTHROPIC_API_KEY
+        sync: false # Genie's model credentials
+      - key: GENIE_MODEL
+        value: claude-opus-5-5
+      - key: GENIE_EFFORT
+        value: medium
       - key: SIM_SPEED
         value: "1"
       - key: ENFORCE_OPEN_HOURS
