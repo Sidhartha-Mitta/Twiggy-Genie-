@@ -187,3 +187,54 @@ export const orderEvents = pgTable("order_events", {
   note: text("note"),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("order_events_order_idx").on(t.orderId, t.at)]);
+
+/* ----------------------------------------------------------------- Genie (agent) */
+
+/**
+ * One chat with Genie. The system prompt is frozen when the chat starts: it is the cached
+ * prefix of every model call, and history is only ever appended to (never edited).
+ */
+export const conversations = pgTable("conversations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title"),
+  model: text("model").notNull(),
+  systemPrompt: text("system_prompt").notNull(),
+  /** Code-held agent state: pending confirmation, clarifying-question bookkeeping, turn counter. */
+  state: jsonb("state").notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("conversations_user_idx").on(t.userId, t.updatedAt)]);
+
+/** Model-facing messages, stored verbatim (content blocks as the API returned them). Append-only. */
+export const conversationMessages = pgTable("conversation_messages", {
+  conversationId: uuid("conversation_id").notNull().references(() => conversations.id, { onDelete: "cascade" }),
+  seq: integer("seq").notNull(),
+  role: text("role").notNull(),
+  content: jsonb("content").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({ columns: [t.conversationId, t.seq] }),
+  check("conversation_messages_role", sql`${t.role} IN ('user', 'assistant')`),
+]);
+
+/** One user turn: latency, tokens, cost and tool calls. Feeds the eval report. */
+export const agentTurns = pgTable("agent_turns", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  conversationId: uuid("conversation_id").notNull().references(() => conversations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  turn: integer("turn").notNull(),
+  model: text("model").notNull(),
+  outcome: text("outcome").notNull(),
+  modelCalls: integer("model_calls").notNull(),
+  toolCalls: integer("tool_calls").notNull(),
+  blockedCalls: integer("blocked_calls").notNull(),
+  inputTokens: integer("input_tokens").notNull(),
+  outputTokens: integer("output_tokens").notNull(),
+  cacheReadTokens: integer("cache_read_tokens").notNull(),
+  cacheWriteTokens: integer("cache_write_tokens").notNull(),
+  costUsd: doublePrecision("cost_usd").notNull(),
+  latencyMs: integer("latency_ms").notNull(),
+  error: text("error"),
+  createdAt: createdAt(),
+}, (t) => [index("agent_turns_conversation_idx").on(t.conversationId, t.turn)]);
