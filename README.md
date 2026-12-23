@@ -6,7 +6,7 @@ Order food from any AI assistant over MCP. Three pieces:
 - **Twiggy MCP server**: remote (Streamable HTTP) at `/mcp`, authenticated per user.
 - **Genie**: Twiggy's own web agent, using the same MCP tools.
 
-> Work in progress. This README grows with each phase; full setup, MCP client configs and eval results land in later phases.
+> Work in progress. This README grows with each phase; eval results land in a later phase.
 
 ## Repository layout
 
@@ -15,7 +15,9 @@ data/              the provided dataset (restaurants, dishes, intents)
 packages/core      pure domain rules: diet/allergen checks, ETA, opening hours,
                    prompt-injection filter, confirmation ids, order lifecycle
 packages/db        Postgres schema (Drizzle), migrations, dataset seed
-apps/api           Commerce REST API (Express), auth, order simulator, and the MCP server at /mcp
+apps/api           Commerce REST API (Express), auth, order simulator, the MCP server at /mcp,
+                   and Genie's agent loop (src/agent)
+apps/web           Genie web app (React + Vite): streaming chat, tool-call trace, live cart, order tracking
 ```
 
 ## Quick start
@@ -28,6 +30,7 @@ cp .env.example .env
 npm run db:up        # Postgres 16 on localhost:5433
 npm run db:setup     # migrate + seed 120 restaurants, 3,000 dishes (idempotent)
 npm run dev:api      # API on http://localhost:4000/api
+npm run dev:web      # Genie on http://localhost:3001 (proxies /api to :4000)
 npm test             # unit tests (no database needed)
 npm run test:integration   # API tests against a throwaway twiggy_test database
 npm run typecheck
@@ -90,6 +93,12 @@ runs it ten times faster for demos. Tracking an order also brings it up to date,
 | `EVAL_TOKENS_ENABLED` | true | Turn off `/api/eval/token` |
 | `CORS_ORIGINS` | http://localhost:3001 | Browser origins allowed to call the API |
 | `MCP_ALLOWED_ORIGINS` | http://localhost:6274 | Extra browser origins allowed to call `/mcp` (MCP Inspector UI) |
+| `ANTHROPIC_API_KEY` | (none) | Genie's model credentials (or run `ant auth login` locally) |
+| `GENIE_MODEL` | claude-opus-5-5 | Model Genie uses |
+| `GENIE_EFFORT` | medium | `low` … `max`: thinking depth vs. latency and cost |
+| `GENIE_MAX_STEPS` | 12 | Model calls allowed per user message |
+| `GENIE_FALLBACKS` | true | Server-side refusal fallbacks (Claude API) |
+| `WEB_DIST` | (empty) | Serve the built web app from this folder (set in the Docker image) |
 
 ## MCP server
 
@@ -167,11 +176,59 @@ claude mcp add --transport http twiggy http://localhost:4000/mcp --header "Autho
 - 240 requests per minute per token.
 - No tool accepts an address, a user id or a price, so restaurant text cannot redirect an order or change what is charged.
 
+## Genie (web agent)
+
+Genie is a chat agent that orders through Twiggy's own MCP server, so it uses the same tools and the same server-side
+rules as Claude, Cursor or any other client. The loop lives in `apps/api/src/agent`; the UI in `apps/web`.
+
+```
+browser ──POST /api/conversations/:id/messages──▶ runTurn ──▶ Claude (streaming, tool use)
+   ◀── server-sent events: text, tool_call,           │
+       tool_result, cart, preview, order, clarify     └─▶ MCP client ─(in memory)─▶ Twiggy MCP server (bound to the user)
+```
+
+**What you see.** Replies stream in. Every tool call appears as a row with its arguments and result (expand it for
+the raw JSON), so you can see what Genie actually did. The cart panel updates after each cart change, and the order
+panel tracks the order once it's placed. A preview shows as a card with *Place order* and *Change something*
+buttons; a clarifying question shows as tappable options. Edits like "make it two" or "remove the naan" work in later
+turns because the whole conversation is kept.
+
+**What the code enforces, whatever the model says** (`agent/gate.ts`):
+
+| Rule | How |
+|---|---|
+| The confirmation id lives in code | Genie stores the `confirmation_id` from `preview_order` and removes it from what the model sees. `place_order` takes no arguments; Genie fills in the real id itself. The model can't invent an id or reuse one the user never approved. |
+| A "yes" is needed after the preview | `place_order` is refused (`USER_CONFIRMATION_REQUIRED`) if the preview was made in this same turn, or if the user's latest message isn't a clear yes. "Yes but add a coke" is not a yes. Consent is read from the user's own text (`core/consent.ts`, English and Hinglish), never from the model. |
+| Ask again above ₹2,000 | When the total is above ₹2,000 or the user's budget, the first yes gets `AMOUNT_RECONFIRMATION_REQUIRED`; the order goes through only on a second yes in a later message. If the user names a different amount, it's refused. |
+| A cart change voids the preview | Any `add_to_cart` / `update_cart_item` / `clear_cart` drops the pending confirmation, so the user must see a new preview. |
+| One clarifying question | `ask_clarifying_question` ends the turn and the user's reply becomes its result. A second question in a row is refused (`CLARIFICATION_LIMIT`), so Genie has to act on its best assumption. |
+| Cancel only on request | `cancel_order` runs only if the user's latest message asks to cancel. |
+| Diet, allergens, closed restaurants, injected text | Enforced by the MCP server for every client (see Safety rules). Restaurant text reaches the model sanitised and labelled untrusted. |
+
+**Ask vs. act.** The system prompt tells Genie to act whenever the request gives it something to search on, filling
+gaps with sensible defaults (the user's budget, best rating). It should ask only when the request gives nothing to go
+on ("I'm hungry") or a group order has no headcount. The code caps it at one question in a row.
+
+**Model.** `claude-opus-5-5` with adaptive thinking and `effort: medium`, streamed. The system prompt (with the user's
+diet, allergens, city and budget) is fixed when a chat starts and cached. History is only ever appended to. Each turn
+records model calls, tool calls, blocked calls, tokens, cost and latency in `agent_turns`, and the UI shows them under
+each reply.
+
+**Try it.** Choose *Try it* on the sign-in screen to create a guest profile with no email. Settings (the profile
+pill) lets you change your diet, allergens, city and budget, and create an MCP token for Claude or Cursor. Without
+`ANTHROPIC_API_KEY`, everything except Genie's replies works; chat returns `LLM_NOT_CONFIGURED`.
+
+**Tests.** `test/unit/gate.test.ts` and `core/test/consent.test.ts` cover the rules; `test/integration/genie.test.ts`
+runs the full loop (real MCP server, real database) with a scripted model that tries to place without a yes, places in
+the same turn, ignores a cart change, skips the second confirmation and asks two questions in a row. Each attempt is
+blocked.
+
 ## Deployment
 
-`Dockerfile` builds the API + MCP server (Node 22). On start it migrates and seeds (both idempotent), then serves
-`/api` and `/mcp` on `$PORT`. `render.yaml` is a Render blueprint: set `DATABASE_URL` to a Neon or Supabase Postgres
-connection string and `CORS_ORIGINS` to the Genie web app's URL.
+`Dockerfile` builds one image (Node 22) with the API, the MCP server and the Genie web app. On start it migrates and
+seeds (both idempotent), then serves the web app at `/`, the API at `/api` and MCP at `/mcp` on `$PORT`, all on one
+origin. `render.yaml` is a Render blueprint: set `DATABASE_URL` to a Neon or Supabase Postgres connection string
+(with `?sslmode=require`) and `ANTHROPIC_API_KEY` for Genie.
 
 ## Safety rules (enforced in code, `packages/core`)
 
@@ -186,6 +243,7 @@ connection string and `CORS_ORIGINS` to the Genie web app's URL.
 | `place_order` needs a confirmation id from `preview_order`: bound to the user and a hash of the previewed cart and address, expires in 5 minutes, single use | `confirmation.ts` |
 | Orders above ₹2,000 or above the user's budget need the exact amount acknowledged | `pricing.ts`, `confirmation.ts` |
 | Lifecycle PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED; cancel only before PREPARING | `lifecycle.ts` |
+| Genie places an order only after the user's own clear yes to a preview, and a second yes above ₹2,000 | `consent.ts`, `apps/api/src/agent/gate.ts` |
 
 ## Dataset notes
 
