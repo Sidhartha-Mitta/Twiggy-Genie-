@@ -1,4 +1,4 @@
-import { Router, type CookieOptions, type Response } from "express";
+import { Router, type CookieOptions, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { DomainError } from "@twiggy/core";
 import type { AppContext } from "../context";
@@ -43,15 +43,17 @@ export function apiRouter(ctx: AppContext): Router {
       handler: (_req, _res, next) => next(new DomainError("RATE_LIMITED", "Too many requests, slow down.")),
     });
 
-  const cookie: CookieOptions = {
+  // Secure follows the connection (behind a proxy, X-Forwarded-Proto via TRUST_PROXY): over plain
+  // HTTP a Secure cookie is dropped by the browser and sign-in would silently fail.
+  const cookie = (req: Request): CookieOptions => ({
     httpOnly: true,
     sameSite: "lax",
-    secure: ctx.config.isProduction,
+    secure: req.secure,
     maxAge: ctx.config.sessionTtlMs,
     path: "/",
-  };
-  const sendSession = (res: Response, status: number, s: { token: string; user_id: string; expires_at: string | null }) => {
-    res.cookie(SESSION_COOKIE, s.token, cookie);
+  });
+  const sendSession = (req: Request, res: Response, status: number, s: { token: string; user_id: string; expires_at: string | null }) => {
+    res.cookie(SESSION_COOKIE, s.token, cookie(req));
     res.status(status).json(s);
   };
 
@@ -62,11 +64,11 @@ export function apiRouter(ctx: AppContext): Router {
   /* ------------------------------------------------------------- auth */
 
   r.post("/auth/signup", limiter(20), async (req, res) => {
-    sendSession(res, 201, await signup(ctx, SignupInput.parse(req.body)));
+    sendSession(req, res, 201, await signup(ctx, SignupInput.parse(req.body)));
   });
 
   r.post("/auth/login", limiter(20), async (req, res) => {
-    sendSession(res, 200, await login(ctx, LoginInput.parse(req.body)));
+    sendSession(req, res, 200, await login(ctx, LoginInput.parse(req.body)));
   });
 
   r.post("/auth/logout", auth, async (req, res) => {
@@ -86,7 +88,7 @@ export function apiRouter(ctx: AppContext): Router {
     if (!ctx.config.evalTokensEnabled) throw new DomainError("NOT_FOUND", "Demo accounts are disabled on this server.");
     const body = { diet: "veg", allergens: [], city: "Bengaluru", budget: 500, ...(req.body ?? {}) };
     const u = await createEvalUser(ctx, { ...EvalTokenInput.parse(body), name: "Guest" });
-    sendSession(res, 201, { token: u.token, user_id: u.user_id, expires_at: u.expires_at });
+    sendSession(req, res, 201, { token: u.token, user_id: u.user_id, expires_at: u.expires_at });
   });
 
   /* ------------------------------------------------------------- me */

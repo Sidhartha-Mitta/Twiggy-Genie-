@@ -19,7 +19,14 @@ export function createApp(ctx: AppContext) {
   app.disable("x-powered-by");
   if (ctx.config.trustProxy) app.set("trust proxy", 1);
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      // The app may be served over plain HTTP (a server IP, a LAN address). Forcing the upgrade
+      // makes the browser fetch the app's own scripts over https:// and the page loads blank.
+      // HTTPS deployments terminate TLS in front of us; HSTS stays on and browsers ignore it over HTTP.
+      contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
+    }),
+  );
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
 

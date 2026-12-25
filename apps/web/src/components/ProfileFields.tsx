@@ -5,15 +5,20 @@ export interface ProfileDraft {
   allergens: string[];
   city: string;
   budget: string;
+  /** Delivery address; empty means the city centre. */
+  address: string;
+  /** Only an address the user typed is sent, so a city change alone resets it to the new centre. */
+  addressEdited?: boolean;
 }
 
-export const defaultProfile: ProfileDraft = { diet: "veg", allergens: [], city: "Bengaluru", budget: "500" };
+export const defaultProfile: ProfileDraft = { diet: "veg", allergens: [], city: "Bengaluru", budget: "500", address: "" };
 
 export const toProfileBody = (p: ProfileDraft) => ({
   diet: p.diet,
   allergens: p.allergens,
   city: p.city,
   budget: p.budget.trim() ? Number(p.budget) : null,
+  ...(p.addressEdited && p.address.trim().length >= 3 ? { address_text: p.address.trim() } : {}),
 });
 
 const label = (a: string) => a.replace("_", " ");
@@ -57,6 +62,16 @@ export function ProfileFields({ value, onChange }: { value: ProfileDraft; onChan
           <input inputMode="numeric" value={value.budget} onChange={(e) => onChange({ ...value, budget: e.target.value.replace(/\D/g, "") })} placeholder="e.g. 500" />
         </label>
       </div>
+      <label className="field">
+        <span>Delivery address (optional)</span>
+        <input
+          value={value.address}
+          onChange={(e) => onChange({ ...value, address: e.target.value, addressEdited: true })}
+          placeholder={`e.g. 12 MG Road, ${value.city}. Blank = ${value.city} city centre`}
+          maxLength={200}
+          autoComplete="street-address"
+        />
+      </label>
     </>
   );
 }

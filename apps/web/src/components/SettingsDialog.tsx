@@ -15,6 +15,8 @@ export function SettingsDialog({ me, onClose, onSaved }: Props) {
     allergens: me.profile.allergens,
     city: me.profile.city,
     budget: me.profile.budget ? String(me.profile.budget) : "",
+    // The default address is shown as the placeholder, not as text to edit.
+    address: me.profile.address.text === `${me.profile.city} city centre` ? "" : me.profile.address.text,
   });
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);

@@ -657,6 +657,11 @@ option {
   display: flex;
   animation: rise 0.28s ease-out both;
 }
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes rise {
   from {
     opacity: 0;
@@ -1151,6 +1156,10 @@ option {
   color: #ff9d6c;
 }
 
+.drawer-head,
+.scrim {
+  display: none;
+}
 .side {
   display: flex;
   flex-direction: column;
@@ -1407,6 +1416,23 @@ option {
   }
   .side.open {
     display: flex;
+  }
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    background: rgba(6, 4, 10, 0.55);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    animation: fade 0.2s ease-out both;
+  }
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 2px 8px;
+    font-weight: 650;
   }
   .topbar {
     padding: 7px 8px;

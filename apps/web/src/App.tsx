@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, rupees, sendMessage, type Cart, type GenieEvent, type Me, type Order, type TranscriptItem } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
 import { Chat } from "./components/Chat";
-import { Bag, Logo, LogOut, Plus, Shield } from "./components/Icons";
+import { Bag, Close, Logo, LogOut, Plus, Shield } from "./components/Icons";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { CartPanel, OrderTracker } from "./components/SidePanel";
 
@@ -55,6 +55,14 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const [showPanel, setShowPanel] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+
+  // The cart drawer (small screens) closes with Escape.
+  useEffect(() => {
+    if (!showPanel) return;
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && setShowPanel(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showPanel]);
 
   const loadConversation = useCallback(async (id: string) => {
     const c = await api.conversation(id);
@@ -203,7 +211,14 @@ export function App() {
           onStop={() => abortRef.current?.abort()}
           onRetry={failed ? () => void send(failed, true) : undefined}
         />
+        {showPanel && <div className="scrim" onClick={() => setShowPanel(false)} aria-hidden />}
         <aside className={`side ${showPanel ? "open" : ""}`} aria-label="Cart and order">
+          <div className="drawer-head">
+            <span>Cart & order</span>
+            <button className="btn ghost small" onClick={() => setShowPanel(false)} aria-label="Close">
+              <Close size={16} />
+            </button>
+          </div>
           <OrderTracker order={order} onUpdate={setOrder} />
           <CartPanel cart={cart} />
           <div className="panel note">

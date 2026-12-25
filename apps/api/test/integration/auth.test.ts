@@ -131,3 +131,31 @@ describe("authentication", () => {
     }
   });
 });
+
+describe("works over plain HTTP as well as HTTPS", () => {
+  // A Secure cookie over HTTP is dropped by the browser (sign-in silently fails), and
+  // upgrade-insecure-requests makes the page load blank on any non-localhost http:// address.
+  let prod: Awaited<ReturnType<typeof setupApp>>;
+  beforeAll(async () => {
+    prod = await setupApp({ isProduction: true, trustProxy: true });
+  });
+  afterAll(() => prod.close());
+
+  it("sets the session cookie Secure only when the request came over HTTPS", async () => {
+    const http = await prod.api.post("/api/auth/demo").send({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+    expect(http.status).toBe(201);
+    expect(http.headers["set-cookie"]?.[0]).not.toMatch(/Secure/);
+
+    const https = await prod.api
+      .post("/api/auth/demo")
+      .set("X-Forwarded-Proto", "https")
+      .send({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+    expect(https.headers["set-cookie"]?.[0]).toMatch(/Secure/);
+  });
+
+  it("does not tell the browser to upgrade the page's requests to https", async () => {
+    const res = await prod.api.get("/api/health");
+    expect(res.headers["content-security-policy"]).toBeDefined();
+    expect(res.headers["content-security-policy"]).not.toMatch(/upgrade-insecure-requests/);
+  });
+});
