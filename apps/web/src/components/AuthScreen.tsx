@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
+import { Check, Logo, Shield, Sparkle } from "./Icons";
 import { defaultProfile, ProfileFields, toProfileBody, type ProfileDraft } from "./ProfileFields";
 
 type Mode = "demo" | "login" | "signup";
@@ -31,14 +32,30 @@ export function AuthScreen({ onDone }: { onDone: () => void }) {
 
   return (
     <main className="auth">
-      <div className="auth-card">
+      <div className="auth-intro">
         <div className="brand big">
-          <span className="logo" aria-hidden>
-            G
+          <Logo size={44} />
+          <span>
+            Genie <span className="by">by Twiggy</span>
           </span>
-          Genie <span className="muted">by Twiggy</span>
         </div>
-        <p className="muted">Tell Genie what you feel like eating. It knows your diet and allergies, and never orders without your yes.</p>
+        <h1>
+          Food, ordered by <span className="grad-text">conversation</span>.
+        </h1>
+        <p>Tell Genie what you feel like eating. It knows your diet and allergies, and never orders without your yes.</p>
+        <ul className="features">
+          <li>
+            <Shield size={18} /> Allergens and diet enforced in code, not just the prompt
+          </li>
+          <li>
+            <Check size={18} /> Shows you the bill and waits for your yes
+          </li>
+          <li>
+            <Sparkle size={18} /> English or Hinglish, multi-turn edits, live tracking
+          </li>
+        </ul>
+      </div>
+      <div className="auth-card">
         <div className="tabs" role="tablist">
           {(["demo", "login", "signup"] as const).map((m) => (
             <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>

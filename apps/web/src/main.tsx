@@ -5,6 +5,11 @@ import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <div className="aurora" aria-hidden>
+      <span />
+      <span />
+      <span />
+    </div>
     <App />
   </StrictMode>,
 );

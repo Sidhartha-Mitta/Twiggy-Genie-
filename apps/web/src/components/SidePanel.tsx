@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, rupees, type Cart, type Order } from "../api";
+import { Bag, Clock } from "./Icons";
 
 const STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
 const STEP_LABEL: Record<string, string> = {
@@ -15,11 +16,24 @@ export function CartPanel({ cart }: { cart: Cart | null }) {
   const items = cart?.items ?? [];
   return (
     <div className="panel">
-      <div className="panel-title">
-        Cart {cart?.restaurant && <span className="muted">· {cart.restaurant.name}</span>}
+      <div className="panel-head">
+        <span className="panel-icon">
+          <Bag size={17} />
+        </span>
+        <div className="panel-head-text">
+          <div className="panel-title">Your cart</div>
+          {cart?.restaurant && <div className="panel-sub">{cart.restaurant.name}</div>}
+        </div>
+        {items.length > 0 && <span className="count">{cart?.item_count ?? items.length}</span>}
       </div>
       {items.length === 0 ? (
-        <p className="muted small">Empty. Ask Genie for something and it will appear here.</p>
+        <div className="empty-cart">
+          <span className="empty-cart-art" aria-hidden>
+            🍽️
+          </span>
+          <p>Your cart is empty</p>
+          <span>Ask Genie for something and it will appear here.</span>
+        </div>
       ) : (
         <>
           <ul className="lines">
@@ -36,7 +50,14 @@ export function CartPanel({ cart }: { cart: Cart | null }) {
             <span>Total</span>
             <strong>{rupees(cart?.total)}</strong>
           </div>
-          {cart?.eta_minutes != null && <div className="muted small">ETA ~{cart.eta_minutes} min · free delivery</div>}
+          {cart?.eta_minutes != null && (
+            <div className="meta">
+              <span>
+                <Clock size={14} /> ~{cart.eta_minutes} min
+              </span>
+              <span>Free delivery</span>
+            </div>
+          )}
           {cart?.amount_needs_reconfirmation && <div className="warn small">Above ₹2,000 or your budget: you'll confirm the amount twice.</div>}
           {cart?.issues?.map((x, k) => (
             <div key={k} className="error-text small">
@@ -69,12 +90,16 @@ export function OrderTracker({ order, onUpdate }: { order: Order | null; onUpdat
   const cancelled = order.status === "CANCELLED";
   const current = STEPS.indexOf(order.status as (typeof STEPS)[number]);
   return (
-    <div className="panel">
-      <div className="panel-title">
-        Your order <span className="muted">· {order.restaurant.name}</span>
+    <div className="panel order-panel">
+      <div className="panel-head">
+        <span className={`live-dot ${cancelled || order.status === "DELIVERED" ? "off" : ""}`} aria-hidden />
+        <div className="panel-head-text">
+          <div className="panel-title">{cancelled ? "Order cancelled" : order.status === "DELIVERED" ? "Delivered" : "Order on its way"}</div>
+          <div className="panel-sub">{order.restaurant.name}</div>
+        </div>
       </div>
       {cancelled ? (
-        <p className="error-text">Cancelled</p>
+        <p className="error-text small">This order was cancelled.</p>
       ) : (
         <ol className="steps">
           {STEPS.map((s, i) => (
@@ -84,9 +109,13 @@ export function OrderTracker({ order, onUpdate }: { order: Order | null; onUpdat
           ))}
         </ol>
       )}
-      <div className="muted small">
-        {rupees(order.total)}
-        {!cancelled && order.status !== "DELIVERED" && ` · about ${order.minutes_remaining} min to go`}
+      <div className="meta">
+        <span>{rupees(order.total)}</span>
+        {!cancelled && order.status !== "DELIVERED" && (
+          <span>
+            <Clock size={14} /> about {order.minutes_remaining} min to go
+          </span>
+        )}
       </div>
     </div>
   );

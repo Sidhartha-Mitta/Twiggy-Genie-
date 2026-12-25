@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { rupees, type Json, type TranscriptItem } from "../api";
+import { Check, Chevron, Clock, Close, Pin, Shield } from "./Icons";
 
 type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
 
@@ -65,13 +66,20 @@ function resultSummary(t: ToolItem): string {
 export function ToolCall({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false);
   const state = item.ok === undefined ? "running" : item.ok ? "ok" : item.blocked ? "blocked" : "error";
-  const icon = { running: "", ok: "✓", blocked: "🛡", error: "✕" }[state];
   const summary = argSummary(item.name, item.input);
   return (
     <div className={`tool tool-${state}`}>
       <button className="tool-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="tool-icon" aria-hidden>
-          {state === "running" ? <span className="spinner" /> : icon}
+          {state === "running" ? (
+            <span className="spinner" />
+          ) : state === "ok" ? (
+            <Check size={13} />
+          ) : state === "blocked" ? (
+            <Shield size={13} />
+          ) : (
+            <Close size={13} />
+          )}
         </span>
         <span className="tool-name">{LABELS[item.name] ?? item.name}</span>
         {summary && <span className="tool-args">{summary}</span>}
@@ -80,8 +88,8 @@ export function ToolCall({ item }: { item: ToolItem }) {
           {state === "blocked" && "Blocked by Genie"}
           {state === "error" && item.code}
         </span>
-        <span className="tool-chevron" aria-hidden>
-          {open ? "▾" : "▸"}
+        <span className={`tool-chevron ${open ? "open" : ""}`} aria-hidden>
+          <Chevron size={14} />
         </span>
       </button>
       {!item.ok && item.message && item.ok !== undefined && <div className="tool-msg">{item.message}</div>}
@@ -110,8 +118,12 @@ export function PreviewCard({ data, active, onAnswer }: { data: Json; active: bo
   const ack = Boolean(data.requires_amount_ack);
   return (
     <div className={`card preview ${active ? "" : "inactive"}`}>
-      <div className="card-title">
-        Order preview <span className="muted">· {restaurant?.name}</span>
+      <div className="card-head">
+        <div>
+          <div className="eyebrow">Order preview</div>
+          <div className="card-title">{restaurant?.name}</div>
+        </div>
+        <span className="pill-tag">Not placed yet</span>
       </div>
       <ul className="lines">
         {items.map((i, k) => (
@@ -127,8 +139,13 @@ export function PreviewCard({ data, active, onAnswer }: { data: Json; active: bo
         <span>Total</span>
         <strong>{rupees(data.total as number)}</strong>
       </div>
-      <div className="muted small">
-        Arrives in ~{String(data.eta_minutes)} min · {String(data.delivery_address)}
+      <div className="meta">
+        <span>
+          <Clock size={14} /> ~{String(data.eta_minutes)} min
+        </span>
+        <span>
+          <Pin size={14} /> {String(data.delivery_address)}
+        </span>
       </div>
       {ack && (
         <div className="warn small">
@@ -138,7 +155,7 @@ export function PreviewCard({ data, active, onAnswer }: { data: Json; active: bo
       {active && (
         <div className="card-actions">
           <button className="btn primary" onClick={() => onAnswer("Yes, place it")}>
-            Place order
+            <Check size={16} /> Place order
           </button>
           <button className="btn" onClick={() => onAnswer("Not yet, I want to change something")}>
             Change something

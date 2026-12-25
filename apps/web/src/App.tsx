@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, rupees, sendMessage, type Cart, type GenieEvent, type Me, type Order, type TranscriptItem } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
 import { Chat } from "./components/Chat";
+import { Bag, Logo, LogOut, Plus, Shield } from "./components/Icons";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { CartPanel, OrderTracker } from "./components/SidePanel";
 
@@ -50,6 +51,7 @@ export function App() {
   const [order, setOrder] = useState<Order | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   const [showPanel, setShowPanel] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -65,6 +67,7 @@ export function App() {
     setConversationId(c.conversation_id);
     setItems([]);
     setError(null);
+    setFailed(null);
   }, []);
 
   const boot = useCallback(async () => {
@@ -96,14 +99,17 @@ export function App() {
   }, [boot]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, retry = false) => {
       if (!conversationId || busy) return;
       setBusy(true);
       setError(null);
+      setFailed(null);
       const ctrl = new AbortController();
       abortRef.current = ctrl;
-      const start = items.length + 1;
-      setItems((prev) => [...prev, { kind: "user", text }]);
+      // A retry of a message that got no reply replaces its bubble rather than repeating it.
+      const dropLast = retry && items[items.length - 1]?.kind === "user";
+      const start = items.length - (dropLast ? 1 : 0) + 1;
+      setItems((prev) => [...(dropLast ? prev.slice(0, -1) : prev), { kind: "user", text }]);
       try {
         await sendMessage(
           conversationId,
@@ -111,19 +117,25 @@ export function App() {
           (e) => {
             if (e.type === "cart") setCart(e.cart);
             else if (e.type === "order") setOrder(e.order);
-            else if (e.type === "error") setError(e.message);
+            else if (e.type === "error") {
+              setError(e.message);
+              setFailed(text);
+            }
             setItems((prev) => applyEvent(prev, e, start));
           },
           ctrl.signal,
         );
       } catch (e) {
-        if (!(e instanceof DOMException && e.name === "AbortError")) setError(e instanceof Error ? e.message : "Message failed.");
+        if (!(e instanceof DOMException && e.name === "AbortError")) {
+          setError(e instanceof Error ? e.message : "Message failed.");
+          setFailed(text);
+        }
       } finally {
         abortRef.current = null;
         setBusy(false);
       }
     },
-    [conversationId, busy, items.length],
+    [conversationId, busy, items],
   );
 
   const logout = async () => {
@@ -135,7 +147,12 @@ export function App() {
     setStatus("signed-out");
   };
 
-  if (status === "loading") return <div className="splash">Genie</div>;
+  if (status === "loading")
+    return (
+      <div className="splash">
+        <Logo size={52} />
+      </div>
+    );
   if (status === "signed-out" || !me) {
     return (
       <AuthScreen
@@ -153,9 +170,7 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="logo" aria-hidden>
-            G
-          </span>
+          <Logo />
           <span className="brand-name">Genie</span>
         </div>
         <button className="profile-pill" onClick={() => setSettings(true)} title="Edit profile">
@@ -167,24 +182,33 @@ export function App() {
           {p.budget ? ` · ${rupees(p.budget)}` : ""}
         </button>
         <div className="top-actions">
-          <button className="btn ghost cart-toggle" onClick={() => setShowPanel((s) => !s)} aria-expanded={showPanel}>
-            Cart{cartCount ? ` (${cartCount})` : ""}
+          <button className="btn ghost cart-toggle" onClick={() => setShowPanel((s) => !s)} aria-expanded={showPanel} aria-label="Cart">
+            <Bag size={17} />
+            {cartCount > 0 && <span className="badge">{cartCount}</span>}
           </button>
           <button className="btn ghost" onClick={() => void newChat()} disabled={busy} title="New chat">
-            New
+            <Plus size={17} /> <span className="btn-label">New chat</span>
           </button>
-          <button className="btn ghost" onClick={logout} title="Sign out">
-            Sign out
+          <button className="btn ghost" onClick={logout} title="Sign out" aria-label="Sign out">
+            <LogOut size={17} /> <span className="btn-label">Sign out</span>
           </button>
         </div>
       </header>
       <main className="layout">
-        <Chat items={items} busy={busy} error={error} onSend={send} onStop={() => abortRef.current?.abort()} />
+        <Chat
+          items={items}
+          busy={busy}
+          error={error}
+          onSend={send}
+          onStop={() => abortRef.current?.abort()}
+          onRetry={failed ? () => void send(failed, true) : undefined}
+        />
         <aside className={`side ${showPanel ? "open" : ""}`} aria-label="Cart and order">
           <OrderTracker order={order} onUpdate={setOrder} />
           <CartPanel cart={cart} />
-          <div className="panel note small muted">
-            🛡 Genie's code, not the model, holds the order confirmation. Orders are placed only after you say yes to a preview.
+          <div className="panel note">
+            <Shield size={16} />
+            <span>Genie's code, not the model, holds the order confirmation. Orders are placed only after you say yes to a preview.</span>
           </div>
         </aside>
       </main>

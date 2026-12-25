@@ -15,5 +15,22 @@ services:
       timeout: 3s
       retries: 20
 
+  # The whole app (API, MCP server, Genie web app) built from the Dockerfile, as it runs in
+  # production. `npm run docker:up`, then open http://localhost:4000.
+  app:
+    build: .
+    profiles: [app]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://twiggy:twiggy@postgres:5432/twiggy
+      TRUST_PROXY: "false"
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   twiggy-pg:
