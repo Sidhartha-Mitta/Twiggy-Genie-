@@ -6,7 +6,7 @@ Order food from any AI assistant over MCP. Three pieces:
 - **Twiggy MCP server**: remote (Streamable HTTP) at `/mcp`, authenticated per user.
 - **Genie**: Twiggy's own web agent, using the same MCP tools.
 
-> Work in progress. This README grows with each phase; eval results land in a later phase.
+How it fits together, the safety model, and why each design choice was made: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Repository layout
 
