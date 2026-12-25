@@ -62,9 +62,32 @@ export function resetGeminiCooldowns() {
 }
 
 class Overloaded extends Error {
-  constructor(readonly status: number) {
+  /** quota: the model's quota is used up (not a passing spike); cooldownMs: how long to skip it. */
+  constructor(
+    readonly status: number,
+    readonly cooldownMs = COOLDOWN_MS,
+    readonly quota = false,
+  ) {
     super(`overloaded (${status})`);
   }
+}
+
+/** Longest a model is skipped after Google says its quota is gone (a daily quota resets within a day). */
+const MAX_QUOTA_COOLDOWN_MS = 24 * 3600_000;
+
+/**
+ * A 429 that is not a brief spike: a daily quota (quotaId ...PerDay...) or a retryDelay over a
+ * minute. Retrying it only adds latency, so the caller moves straight to the next model and
+ * skips this one for the delay Google gives (at least 10 minutes for a daily quota).
+ */
+export function quotaCooldown(status: number, text: string): number | null {
+  if (status !== 429) return null;
+  const perDay = /PerDay/i.test(text);
+  const m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(text);
+  const delay = m ? Number(m[1]) * 1000 : NaN;
+  if (!perDay && !(delay > 60_000)) return null;
+  const base = Number.isFinite(delay) ? delay : 3600_000;
+  return Math.min(Math.max(base, perDay ? 600_000 : 0), MAX_QUOTA_COOLDOWN_MS);
 }
 
 const THINKING_LEVEL: Record<Effort, string> = { low: "LOW", medium: "MEDIUM", high: "HIGH", xhigh: "XHIGH", max: "XHIGH" };
@@ -115,13 +138,21 @@ export class GeminiModelClient implements ModelClient {
    * happens before any output has streamed, so a reply is never duplicated.
    */
   private async open(build: (model: string) => unknown, signal?: AbortSignal): Promise<{ res: Response; model: string }> {
+    let quotaOnly = true;
     for (const model of this.chain()) {
       try {
         return { res: await this.send(model, build(model), signal), model };
       } catch (e) {
         if (!(e instanceof Overloaded)) throw e;
-        coolingUntil.set(model, Date.now() + COOLDOWN_MS);
+        coolingUntil.set(model, Date.now() + e.cooldownMs);
+        quotaOnly &&= e.quota;
       }
+    }
+    if (quotaOnly) {
+      throw new DomainError(
+        "RATE_LIMITED",
+        "Genie's Gemini quota is used up for now (the free tier allows a few requests a day per model). Try again later, or enable billing for the API key.",
+      );
     }
     throw new DomainError("RATE_LIMITED", "Gemini is overloaded right now. Please try again in a minute.");
   }
@@ -146,6 +177,8 @@ export class GeminiModelClient implements ModelClient {
       if (res.ok && res.body) return res;
       const text = await res.text().catch(() => "");
       if (!RETRYABLE.has(res.status)) throw httpError(res.status, text);
+      const quota = quotaCooldown(res.status, text);
+      if (quota !== null) throw new Overloaded(res.status, quota, true);
       if (last) throw new Overloaded(res.status);
       await sleep(backoff(attempt, res.headers.get("retry-after")), signal);
     }

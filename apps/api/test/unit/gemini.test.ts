@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DomainError } from "@twiggy/core";
 import { loadConfig } from "../../src/config";
-import { decodeId, encodeId, GeminiModelClient, resetGeminiCooldowns, setGeminiBackoff, toContents } from "../../src/agent/gemini";
+import { decodeId, encodeId, GeminiModelClient, quotaCooldown, resetGeminiCooldowns, setGeminiBackoff, toContents } from "../../src/agent/gemini";
 
 setGeminiBackoff(0);
 beforeEach(() => resetGeminiCooldowns());
@@ -156,6 +156,40 @@ describe("Gemini model client", () => {
     urls.length = 0;
     await client.call({ system: "", tools, messages: [] });
     expect(urls).toEqual(["gemini-3.6-flash"]);
+  });
+
+  it("treats a used-up daily quota as final: no retry, skips the model for the given delay, says so", async () => {
+    const daily = JSON.stringify({
+      error: {
+        code: 429,
+        message: "You exceeded your current quota",
+        details: [
+          { violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier" }] },
+          { retryDelay: "70972s" },
+        ],
+      },
+    });
+    expect(quotaCooldown(429, daily)).toBe(70_972_000);
+    expect(quotaCooldown(429, '{"error":{"details":[{"retryDelay":"12s"}]}}')).toBeNull();
+    expect(quotaCooldown(503, daily)).toBeNull();
+
+    const urls: string[] = [];
+    const ok = fakeFetch([{ candidates: [{ content: { parts: [{ text: "hi" }] }, finishReason: "STOP" }] }]);
+    const impl = (async (url: string, init: RequestInit) => {
+      urls.push(url.replace(/^.*models\/([^:]+):.*$/, "$1"));
+      return url.includes("gemini-3.8-flash") ? new Response(daily, { status: 429 }) : ok.impl(url, init);
+    }) as unknown as typeof fetch;
+    const client = new GeminiModelClient({ model: "gemini-3.8-flash", effort: "low", apiKey: "k", fetch: impl, retries: 3, fallbackModels: ["gemini-3.5-flash-lite"] });
+    expect((await client.call({ system: "", tools, messages: [] })).model).toBe("gemini-3.5-flash-lite");
+    expect(urls).toEqual(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+
+    resetGeminiCooldowns();
+    const spent = (async () => new Response(daily, { status: 429 })) as unknown as typeof fetch;
+    const err = await new GeminiModelClient({ model: "gemini-3.8-flash", effort: "low", apiKey: "k", fetch: spent, fallbackModels: ["gemini-3.6-flash"] })
+      .call({ system: "", tools, messages: [] })
+      .catch((e) => e);
+    expect(err.code).toBe("RATE_LIMITED");
+    expect(err.message).toMatch(/quota is used up/);
   });
 
   it("does not fall back on a request error", async () => {
