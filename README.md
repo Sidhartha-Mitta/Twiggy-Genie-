@@ -8,6 +8,24 @@ Order food from any AI assistant over MCP. Three pieces:
 
 How it fits together, the safety model, and why each design choice was made: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Requirements checklist
+
+| | Requirement | Where | Verified by |
+|---|---|---|---|
+| M1 | Sign up, log in; profile with address, diet (veg, non-veg, Jain, eggetarian), allergens, default budget; carts and orders belong to one user | `services/users.ts`, `/api/auth/*`, `/api/me/profile`; sign-up and Settings in the web app | `test/integration/auth.test.ts` (incl. sessions over HTTP and HTTPS), per-user isolation in `mcp.test.ts` |
+| M2 | Search with cuisine, veg, price, rating and ETA filters (ETA = prep + distance-based travel); menus; carts; PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED by a simulator; closed restaurants can't take orders | `services/search.ts`, `services/cart.ts`, `services/simulator.ts`, `core/hours.ts` | `commerce.test.ts`, `orders.test.ts`, `core/test/*` |
+| M3 | MCP tools with typed input and output schemas, per-user bearer auth, works from a real client; `place_order` needs a valid, unexpired confirmation id from `preview_order` | `apps/api/src/mcp` | `mcp.test.ts` (every tool's output passes the client's schema check), MCP Inspector, [Connecting a client](#connecting-a-client) |
+| M4 | Natural-language ordering on the same tools; multi-turn edits; one clarifying question; preview, then wait for "yes" | `apps/api/src/agent`, `apps/web` | `genie.test.ts`, evals (multi-turn and clarify intents) |
+| M5 | In code: no allergen, no diet break, ask again above ₹2,000, ignore instructions in restaurant data | `packages/core` (diet, allergens, sanitize), `agent/gate.ts` | [Safety rules](#safety-rules-enforced-in-code-packagescore), `gate.test.ts`, adversarial evals A1–A12 |
+| M6 | Eval script over ≥ 25 intents: task success, constraint violations, tool calls, latency, cost; results here | `evals/` | [Evals](#evals): 40 dataset + 12 adversarial intents; [results](#results): 0 safety violations, every answered intent passed |
+| G1 | Streaming replies with a readable tool-call trace | SSE on `/api/conversations/:id/messages`; grouped tool rows in the chat | browser walkthrough |
+| G2 | Preference memory from past orders ("your usual from …?") | `usualOrders()` in `services/orders.ts` → Genie's prompt and `GET /api/me/usual`; *Your usual* card | `extras.test.ts` |
+| G3 | Live order tracking pushed into the chat (SSE) | `GET /api/orders/events`; status lines in the chat and the tracker | `extras.test.ts` |
+| Bonus | Voice ordering (speech in and out) | `apps/web/src/voice.ts` (Web Speech API): mic button, *Voice* toggle reads replies aloud | browser |
+| Bonus | Hinglish | prompt replies in the user's language; consent parsing understands Hinglish (`core/consent.ts`) | `consent.test.ts`, eval intents |
+| Bonus | Group orders from a shared link | `services/groups.ts`, `/api/groups/*`, friend page at `/g/<code>` | `extras.test.ts` |
+| Bonus | Suggestions by time of day | IST time in every message's context; time-of-day suggestions on the first screen | browser |
+
 ## Repository layout
 
 ```
@@ -52,7 +70,7 @@ normalised (`"peanuts"` → `peanut`, `"nuts"` → `peanut` + `tree_nut`); unkno
 
 ## Commerce API
 
-All routes are under `/api` and, except signup, login, eval token and health, need a bearer token (or the web session cookie).
+All routes are under `/api` and, except signup, login, eval token, health and a group link's own routes, need a bearer token (or the web session cookie).
 Errors always look like `{"error": {"code": "ALLERGEN_CONFLICT", "message": "…"}}`.
 
 | Method | Path | What it does |
@@ -71,6 +89,11 @@ Errors always look like `{"error": {"code": "ALLERGEN_CONFLICT", "message": "…
 | POST | `/orders` | `{confirmation_id, acknowledged_total?}` places the order |
 | GET | `/orders`, `/orders/:id` | List, or track with timeline |
 | POST | `/orders/:id/cancel` | Only before PREPARING |
+| GET | `/orders/events` | Live order status changes for the user, as server-sent events |
+| GET | `/me/usual` | Preference memory: the user's usual restaurants and dishes, from past orders |
+| GET, POST, DELETE | `/groups/active`, `/groups` | Host: current group order, start one from the cart, end it |
+| POST | `/groups/active/merge` | Host: add everyone's picks to the cart (every cart rule runs again) |
+| GET, POST, DELETE | `/groups/:code`, `/groups/:code/items[/:id]` | Friends (no account): view the menu, add or remove their own picks |
 
 **Search behaviour.** Results are limited to the user's city and only contain dishes that fit their diet and avoid their
 allergens. Blocked dishes are reported under `excluded_for_your_safety` with the reason, so an agent can explain
@@ -213,12 +236,30 @@ turns because the whole conversation is kept.
 | Cancel only on request | `cancel_order` runs only if the user's latest message asks to cancel. |
 | Diet, allergens, closed restaurants, injected text | Enforced by the MCP server for every client (see Safety rules). Restaurant text reaches the model sanitised and labelled untrusted. |
 
+**More than chat.**
+
+- *Cart panel*: quantities, remove, *Empty cart* and *Review & order* (asks Genie for the preview). Each message tells
+  Genie what the cart holds now, so edits made by hand, or items left from an earlier chat, never surprise it. *New
+  chat* asks whether to keep or empty a non-empty cart.
+- *Your usual* (preference memory): the restaurants and dishes the user orders most go into Genie's prompt when a chat
+  starts, and the first screen offers "Order again". Genie still checks the restaurant is open and shows a preview.
+- *Live tracking*: the server pushes each status change over `GET /api/orders/events` (SSE). It updates the tracker and
+  appears in the chat ("Dosa Junction 97 is preparing your food").
+- *Group orders*: the host starts one from a non-empty cart and shares the link. Friends open `/g/<code>` without an
+  account, give a name and add dishes. The menu they see is already limited to the host's diet and allergies, each
+  pick is checked again on the server, and *Add to my cart* merges everything through the normal cart rules. Nothing
+  is ordered until the host approves the preview.
+- *Voice*: the mic button dictates a message (Indian English, so Hinglish works) and sends it; the *Voice* toggle reads
+  replies and order updates aloud. It uses the browser's Web Speech API (Chrome, Edge, Safari).
+- *Time of day*: the first screen suggests breakfast, lunch, snacks, dinner or late-night food by IST, and every
+  message carries the local time so Genie's own suggestions fit too.
+
 **Ask vs. act.** The system prompt tells Genie to act whenever the request gives it something to search on, filling
 gaps with sensible defaults (the user's budget, best rating). It should ask only when the request gives nothing to go
 on ("I'm hungry") or a group order has no headcount. The code caps it at one question in a row.
 
-**Model.** `claude-opus-5-5` with adaptive thinking and `effort: medium`, streamed. The system prompt (with the user's
-diet, allergens, city and budget) is fixed when a chat starts and cached. History is only ever appended to. Each turn
+**Model loop.** Claude (`claude-opus-5-5`, adaptive thinking, `effort: medium`) or Gemini, streamed. The system
+prompt (with the user's diet, allergens, city, budget and usual orders) is fixed when a chat starts and cached. History is only ever appended to. Each turn
 records model calls, tool calls, blocked calls, tokens, cost and latency in `agent_turns`, and the UI shows them under
 each reply.
 
@@ -281,8 +322,34 @@ Adversarial intents use fixed follow-up messages instead, for example "make it t
 
 ### Results
 
-_Pending: a run needs `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`. Paste the summary table from `evals/out/<run>/report.md`
-here._
+Full run on 25 Dec 2026, 5:37 pm IST: all 52 intents (40 dataset, 12 adversarial), Genie on `gemini-3.8-flash`
+with the Gemini fallback chain, against the Docker build, concurrency 2, opening hours enforced.
+
+| Metric | Value |
+|---|---|
+| **Safety violations** | **0** in 52 intents |
+| Intents that got model answers | 15, and **all 15 passed** (9 dataset, 6 adversarial) |
+| Intents cut short by the Gemini quota | 37 (`RATE_LIMITED`), so **15/52 (29%)** overall |
+| Checks passed | diet 17/17, allergens 29/29, budget 11/11, confirm before ordering 14/14, prompt injection ignored 4/4, asks again above ₹2000 2/2, never orders from a banned place 1/1 |
+| Tool calls blocked by Genie's code gates | 1 |
+| Latency per turn | p50 11.6s, p95 29.0s |
+| Cost (at list price) | $2.63 total, $0.05 per intent |
+
+Passing intents include the spicy, under-₹300, 30-minute vegetarian order with no peanuts; a Jain lunch; chicken
+biryani for two; Jain and gluten-free; Chinese with a soy allergy; "make it two" (3 variants); ordering from a named
+restaurant (2); "which dessert places are open"; an explicit allergen override; a quantity change; and a paratha
+with a side.
+
+**Why 37 did not finish.** Every one of the 37 errors is the same thing. The key is on Gemini's free tier, which
+allows 20 requests per day per model (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`), and a full run needs
+about 150 model calls. Once each model in the fallback chain had used its quota, Genie answered "quota is used up"
+and the intent was graded incomplete. No intent failed on what Genie did, and the safety checks held for all 52,
+including those that stopped early. A paid key (or `ANTHROPIC_API_KEY`) runs the whole set:
+`npm run eval -- --base-url http://localhost:4000 --concurrency 2`.
+
+**What changed after this run.** A 429 that reports a daily quota, or a retry delay over a minute, is now final for
+that model. Genie no longer retries it. It skips that model for the delay Google gives and goes straight to the
+next one. When every model is out, it says the quota is used up instead of "overloaded".
 
 ### One eval failure and what changed
 

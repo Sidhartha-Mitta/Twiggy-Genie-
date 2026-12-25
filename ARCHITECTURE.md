@@ -225,7 +225,9 @@ are the same for both, because the runtime only ever sees one message format. `G
 
 - **Overload:** Gemini's capacity varies by model and minute (503 "high demand", 429 quota). Each call retries once
   with backoff, then falls back to the next model in `GENIE_FALLBACK_MODELS`; a model that failed is skipped for a
-  minute. This all happens before any output streams, so a reply is never duplicated, and the turn is priced by
+  minute. A 429 for a used-up daily quota (free tier: 20 requests per model per day) is not retried: that model is
+  skipped for the `retryDelay` Google sends, and when every model is out the user is told the quota is used up.
+  This all happens before any output streams, so a reply is never duplicated, and the turn is priced by
   the model that actually answered.
 
 It calls the REST API with `fetch` rather than Google's SDK, which needs Node 22. Claude-only features (prompt
@@ -302,11 +304,41 @@ The README has the method, the results table and the failure write-up.
 | Rule-based grader and simulated user | Repeatable, free to run, no judge to argue with | Judges outcomes (what was carted and ordered), not the quality of wording |
 | Catalogue in memory | Searches are fast and need no queries | Dataset changes need a restart (it changes only by re-seeding) |
 
+## Features beyond the core loop
+
+**Live tracking (SSE).** The simulator and cancellations publish status changes on the event bus.
+`GET /api/orders/events` holds a server-sent-events stream per signed-in user and forwards only that user's events
+(with a 25 s keep-alive comment, and `X-Accel-Buffering: no` for proxies). The web app shows each change in the chat
+and the tracker; an update that arrives while Genie is streaming waits until the reply ends, so it never splits the
+text. A 30 s poll remains only as a safety net.
+
+**Preference memory.** `usualOrders()` groups the user's non-cancelled orders by restaurant (by count, then recency)
+and keeps each restaurant's most-ordered dishes with the last quantity. The summary goes into the system prompt when
+a chat starts (it is frozen with the prompt, so caching is unaffected) with names passed through the same
+sanitiser as other restaurant text. Genie offers it for "the usual" or an open-ended request, then follows the normal
+add, preview and yes.
+
+**The live cart in context.** The cart outlives chats and the user can edit it in the panel, so each user message
+carries a one-line cart summary in its `<context>` block. Genie never adds blindly to a cart it doesn't know about,
+and the server already refuses a `place_order` whose cart changed since the preview.
+
+**Group orders.** A host starts a group from a non-empty cart (that fixes the restaurant) and shares
+`/g/<code>`, where the code is 64 random bits. Friends need no account; a random id kept in their browser lets them
+remove only their own picks. Because the order is the host's, the host's diet and allergens apply: the menu friends
+see is pre-filtered, every pick is checked again on the server (`DIET_CONFLICT` / `ALLERGEN_CONFLICT`), and merging
+goes through `addToCart`, which runs every cart rule a third time. Merging closes the link, and nothing is ordered
+until the host approves a preview. Links expire after 6 hours; the public routes are rate-limited.
+
+**Voice.** Speech in and out use the browser's Web Speech API, so no audio passes through Twiggy. Recognition uses
+Indian English, which copes with Hinglish; a final transcript is sent as a normal message. Spoken replies strip
+markdown and read ₹ as "rupees".
+
 ## Known limitations
 
 - **One instance assumed in two places.** The one-turn-per-conversation lock and the order event bus are
   in-process. Running several instances would need a Postgres advisory lock and `LISTEN/NOTIFY`; the simulator is
   already safe for that.
-- **Tracking polls.** The web app polls every 5 seconds. The event bus is in place for a server-sent-events stream.
-- **Payments and real addresses are out of scope.** Totals are tax-inclusive with free delivery. Each user's address
-  is their city centre unless set through the profile API.
+- **Addresses are text, not geocoded.** A typed delivery address is shown on the preview and the order, but distance
+  and ETA use the city centre. Payments are out of scope; totals are tax-inclusive with free delivery.
+- **Voice depends on the browser.** Speech recognition is the Web Speech API (Chrome, Edge, Safari); other browsers
+  hide the mic button.
