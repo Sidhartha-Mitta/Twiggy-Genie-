@@ -107,7 +107,8 @@ const FLASH_2027: [number, number, number, number] = [1.5, 7.5, 0.15, 0];
 
 function priceFor(model: string): [number, number, number, number] {
   if ((model === "gemini-3.8-flash" || model === "gemini-3.6-flash") && Date.now() >= Date.UTC(2027, 0, 1)) return FLASH_2027;
-  return PRICES[model] ?? PRICES["claude-opus-5-5"]!;
+  // A Gemini model missing from the table is estimated at Flash prices, not Claude's.
+  return PRICES[model] ?? (model.startsWith("gemini-") ? PRICES["gemini-3.8-flash"]! : PRICES["claude-opus-5-5"]!);
 }
 
 export interface Usage {

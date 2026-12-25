@@ -100,7 +100,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
 export const DEFAULT_MODELS = { anthropic: "claude-opus-5-5", google: "gemini-3.8-flash" } as const;
 /** Free-tier Flash models, in order of preference. Each has its own quota and capacity. */
-export const GEMINI_FALLBACKS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite"];
+/** Best first. Each model has its own free-tier daily quota, so a longer chain also means more requests a day. */
+export const GEMINI_FALLBACKS = [
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "gemini-3-flash-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+];
 
 function genieConfig(e: z.infer<typeof Env>): Config["genie"] {
   const googleApiKey = e.GEMINI_API_KEY || e.GOOGLE_API_KEY || undefined;
