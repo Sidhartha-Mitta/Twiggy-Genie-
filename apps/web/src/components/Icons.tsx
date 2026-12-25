@@ -38,6 +38,12 @@ export const Plus = ({ size, className }: P) => (
   </svg>
 );
 
+export const Minus = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M5 12h14" />
+  </svg>
+);
+
 export const LogOut = ({ size, className }: P) => (
   <svg {...base(size)} className={className}>
     <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" />
@@ -107,6 +113,57 @@ export const Key = ({ size, className }: P) => (
   <svg {...base(size)} className={className}>
     <circle cx="8" cy="15" r="4" />
     <path d="m10.8 12.2 8.2-8.2M16 7l2.5 2.5M14 9l2 2" />
+  </svg>
+);
+
+export const Mic = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+  </svg>
+);
+
+export const Speaker = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+    <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" />
+  </svg>
+);
+
+export const SpeakerOff = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+    <path d="m16 9.5 5 5M21 9.5l-5 5" />
+  </svg>
+);
+
+export const Users = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="9" cy="8.5" r="3.2" />
+    <path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8" />
+    <circle cx="16.8" cy="9.5" r="2.5" />
+    <path d="M16.5 14.3c2.2.1 3.7 1.6 4.2 3.9" />
+  </svg>
+);
+
+export const Copy = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2.5" />
+    <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+  </svg>
+);
+
+export const Repeat = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M17 3.5 20 6.5l-3 3M20 6.5H8a4 4 0 0 0-4 4V12M7 20.5 4 17.5l3-3M4 17.5h12a4 4 0 0 0 4-4V12" />
+  </svg>
+);
+
+export const Scooter = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="6" cy="17" r="2.5" />
+    <circle cx="18" cy="17" r="2.5" />
+    <path d="M8.5 17h7M15 17l-2.5-8H9.5M12.5 9h3l2.5 8M4 12.5h5" />
   </svg>
 );
 

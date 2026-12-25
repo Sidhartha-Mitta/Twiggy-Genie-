@@ -33,6 +33,8 @@ export interface CartItem {
   unit_price?: number;
   price?: number;
   line_total?: number;
+  /** Why this line can't be ordered now (diet, allergen), if anything. */
+  issues?: string[];
 }
 
 export interface Cart {
@@ -44,6 +46,7 @@ export interface Cart {
   delivery_address: string;
   amount_needs_reconfirmation: boolean;
   issues: Array<{ code: string; message: string } | string>;
+  can_checkout?: boolean;
 }
 
 export interface Order {
@@ -63,6 +66,8 @@ export type TranscriptItem =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string; usage?: Usage }
   | { kind: "clarify"; id: string; question: string; options: string[] }
+  /** Live order updates pushed by the server (shown in this session only). */
+  | { kind: "status"; status: string; text: string }
   | {
       kind: "tool";
       id: string;
@@ -74,6 +79,44 @@ export type TranscriptItem =
       blocked?: boolean;
       data?: Json;
     };
+
+export interface UsualOrder {
+  restaurant_id: string;
+  name: string;
+  orders: number;
+  last_ordered_at: string;
+  dishes: Array<{ dish_id: string; name: string; times: number; usual_quantity: number }>;
+}
+
+export interface GroupItem {
+  item_id: string;
+  participant_name: string;
+  dish_id: string;
+  name: string;
+  quantity: number;
+  line_total: number;
+  mine: boolean;
+}
+
+export interface HostGroup {
+  code: string;
+  status: string;
+  restaurant: { restaurant_id: string; name: string };
+  expires_at: string;
+  items: GroupItem[];
+  participants: string[];
+  total: number;
+}
+
+export interface PublicGroup {
+  code: string;
+  status: "open" | "merged" | "cancelled" | "expired";
+  host_name: string;
+  restaurant: { restaurant_id: string; name: string; cuisine: string; open_now: boolean };
+  rules: string;
+  items: GroupItem[];
+  menu: Array<{ dish_id: string; name: string; price: number; veg_type: string; spice_level: number; rating: number }>;
+}
 
 export interface Usage {
   model: string;
@@ -136,8 +179,21 @@ export const api = {
   updateProfile: (patch: Json) => call<Profile>("PATCH", "/api/me/profile", patch),
   createToken: (label: string) => call<{ token: string; prefix: string }>("POST", "/api/me/tokens", { label }),
   cart: () => call<Cart>("GET", "/api/cart"),
+  setQuantity: (dishId: string, quantity: number) => call<Cart>("PATCH", `/api/cart/items/${encodeURIComponent(dishId)}`, { quantity }),
+  removeItem: (dishId: string) => call<Cart>("DELETE", `/api/cart/items/${encodeURIComponent(dishId)}`),
+  clearCart: () => call<Cart>("DELETE", "/api/cart"),
   orders: () => call<{ orders: Array<{ order_id: string; status: string }> }>("GET", "/api/orders"),
   order: (id: string) => call<Order>("GET", `/api/orders/${id}`),
+  usual: () => call<{ usual: UsualOrder[] }>("GET", "/api/me/usual"),
+  activeGroup: () => call<{ group: HostGroup | null }>("GET", "/api/groups/active"),
+  createGroup: () => call<{ group: HostGroup }>("POST", "/api/groups"),
+  mergeGroup: () => call<{ added: Array<{ name: string; quantity: number }>; rejected: Array<{ name: string; reason: string }>; cart: Cart }>("POST", "/api/groups/active/merge"),
+  cancelGroup: () => call<void>("DELETE", "/api/groups/active"),
+  group: (code: string, participantId: string) => call<PublicGroup>("GET", `/api/groups/${encodeURIComponent(code)}?participant_id=${encodeURIComponent(participantId)}`),
+  addGroupItem: (code: string, body: { participant_id: string; name: string; dish_id: string; quantity: number }) =>
+    call<PublicGroup>("POST", `/api/groups/${encodeURIComponent(code)}/items`, body),
+  removeGroupItem: (code: string, itemId: string, participantId: string) =>
+    call<void>("DELETE", `/api/groups/${encodeURIComponent(code)}/items/${itemId}?participant_id=${encodeURIComponent(participantId)}`),
   conversations: () => call<{ conversations: Array<{ conversation_id: string; title: string; updated_at: string }> }>("GET", "/api/conversations"),
   newConversation: () => call<{ conversation_id: string }>("POST", "/api/conversations"),
   conversation: (id: string) =>
