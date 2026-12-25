@@ -53,9 +53,33 @@ echo "DOMAIN=$DOMAIN" >> "$ENV_FILE"
 # 4. Build and start
 $DOCKER compose -f deploy/docker-compose.prod.yml --env-file "$ENV_FILE" up -d --build
 
-# 5. Wait until it answers over HTTPS (the first certificate can take a minute)
+# 5. Check that the internet can reach ports 80 and 443 (Let's Encrypt needs them for the certificate)
+echo "Checking that Caddy answers on this server..."
+for _ in $(seq 1 15); do
+  curl -s -o /dev/null -m 3 -H "Host: $DOMAIN" http://127.0.0.1/ && break
+  sleep 2
+done
+PUBLIC_IP="$(curl -fsS -m 5 https://checkip.amazonaws.com | tr -d '[:space:]' || true)"
+if [ -z "${SKIP_PORT_CHECK:-}" ] && [ -n "$PUBLIC_IP" ] && ! curl -s -o /dev/null -m 6 "http://$PUBLIC_IP/"; then
+  echo
+  echo "Port 80 is not reachable from the internet, so HTTPS cannot start."
+  # On EC2, name the security group to fix (instance metadata, IMDSv2).
+  T="$(curl -s -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' || true)"
+  if [ -n "$T" ]; then
+    SG="$(curl -s -m 2 -H "X-aws-ec2-metadata-token: $T" http://169.254.169.254/latest/meta-data/security-groups | tr '\n' ' ')"
+    echo "This instance's security group(s): $SG"
+  fi
+  echo "In the AWS Console: EC2 → Security Groups → select that group → Inbound rules → Edit inbound rules → add:"
+  echo "    HTTP   TCP 80   0.0.0.0/0"
+  echo "    HTTPS  TCP 443  0.0.0.0/0"
+  echo "Save, then run this script again: bash deploy/setup.sh"
+  echo "(If the rules are already there, skip this check: SKIP_PORT_CHECK=1 bash deploy/setup.sh)"
+  exit 1
+fi
+
+# 6. Wait until it answers over HTTPS (the first certificate can take a minute)
 echo "Waiting for https://$DOMAIN ..."
-for _ in $(seq 1 60); do
+for _ in $(seq 1 36); do
   if curl -fsS "https://$DOMAIN/api/health" >/dev/null 2>&1; then
     echo
     echo "Twiggy is live:"
