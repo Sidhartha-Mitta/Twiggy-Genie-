@@ -100,7 +100,8 @@ runs it ten times faster for demos. Tracking an order also brings it up to date,
 | `GENIE_MODEL` | claude-opus-5-5 / gemini-3.8-flash | Model Genie uses (default depends on the provider) |
 | `GENIE_EFFORT` | medium | `low` … `max`: thinking depth vs. latency and cost (Gemini: `thinkingLevel`) |
 | `GENIE_MAX_STEPS` | 12 | Model calls allowed per user message |
-| `GENIE_FALLBACKS` | true | Server-side refusal fallbacks (Claude API) |
+| `GENIE_FALLBACKS` | true | Claude: server-side refusal fallbacks. Gemini: switch models when one is overloaded |
+| `GENIE_FALLBACK_MODELS` | 3.8-flash, 3.6-flash, 3-flash-preview, 3.5-flash-lite | Gemini models to fall back to, in order (comma-separated) |
 | `WEB_DIST` | (empty) | Serve the built web app from this folder (set in the Docker image) |
 
 ## MCP server

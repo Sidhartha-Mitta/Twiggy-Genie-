@@ -223,6 +223,11 @@ are the same for both, because the runtime only ever sees one message format. `G
   was issued with. The signature, with Gemini's call id, is encoded into the stored `tool_use` id, so it survives the
   database round trip with no schema change.
 
+- **Overload:** Gemini's capacity varies by model and minute (503 "high demand", 429 quota). Each call retries once
+  with backoff, then falls back to the next model in `GENIE_FALLBACK_MODELS`; a model that failed is skipped for a
+  minute. This all happens before any output streams, so a reply is never duplicated, and the turn is priced by
+  the model that actually answered.
+
 It calls the REST API with `fetch` rather than Google's SDK, which needs Node 22. Claude-only features (prompt
 caching breakpoints, refusal fallbacks) do not apply on Gemini, which caches implicitly.
 

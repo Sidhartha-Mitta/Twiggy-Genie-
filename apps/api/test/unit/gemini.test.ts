@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { DomainError } from "@twiggy/core";
 import { loadConfig } from "../../src/config";
-import { decodeId, encodeId, GeminiModelClient, toContents } from "../../src/agent/gemini";
+import { decodeId, encodeId, GeminiModelClient, resetGeminiCooldowns, setGeminiBackoff, toContents } from "../../src/agent/gemini";
+
+setGeminiBackoff(0);
+beforeEach(() => resetGeminiCooldowns());
 import type { BetaMessageParam, BetaTool } from "../../src/agent/model";
 
 const tools: BetaTool[] = [
@@ -121,6 +124,50 @@ describe("Gemini model client", () => {
     expect(err.code).toBe("LLM_NOT_CONFIGURED");
   });
 
+  it("retries an overloaded model, then reports the error", async () => {
+    let n = 0;
+    const ok = fakeFetch([{ candidates: [{ content: { parts: [{ text: "hi" }] }, finishReason: "STOP" }] }]);
+    const flaky = (async (url: string, init: RequestInit) =>
+      ++n <= 2 ? new Response('{"error":{"message":"high demand"}}', { status: 503 }) : ok.impl(url, init)) as unknown as typeof fetch;
+    const msg = await new GeminiModelClient({ model: "gemini-3.8-flash", effort: "low", apiKey: "k", fetch: flaky, retries: 2 }).call({ system: "", tools, messages: [] });
+    expect(n).toBe(3);
+    expect(msg.content[0]).toMatchObject({ text: "hi" });
+
+    let m = 0;
+    const down = (async () => (m++, new Response('{"error":{"message":"high demand"}}', { status: 503 }))) as unknown as typeof fetch;
+    const err = await new GeminiModelClient({ model: "gemini-3.6-flash", effort: "low", apiKey: "k", fetch: down, retries: 2 })
+      .call({ system: "", tools, messages: [] })
+      .catch((e) => e);
+    expect(m).toBe(3);
+    expect(err.code).toBe("RATE_LIMITED");
+  });
+
+  it("falls back to the next model, prices the call by it, and skips the busy one for a while", async () => {
+    const urls: string[] = [];
+    const ok = fakeFetch([{ candidates: [{ content: { parts: [{ text: "hi" }] }, finishReason: "STOP" }] }]);
+    const impl = (async (url: string, init: RequestInit) => {
+      urls.push(url.replace(/^.*models\/([^:]+):.*$/, "$1"));
+      return url.includes("gemini-3.8-flash") ? new Response("{}", { status: 429 }) : ok.impl(url, init);
+    }) as unknown as typeof fetch;
+    const client = new GeminiModelClient({ model: "gemini-3.8-flash", effort: "low", apiKey: "k", fetch: impl, fallbackModels: ["gemini-3.8-flash", "gemini-3.6-flash"] });
+    const first = await client.call({ system: "", tools, messages: [] });
+    expect(urls).toEqual(["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash"]);
+    expect(first.model).toBe("gemini-3.6-flash");
+    urls.length = 0;
+    await client.call({ system: "", tools, messages: [] });
+    expect(urls).toEqual(["gemini-3.6-flash"]);
+  });
+
+  it("does not fall back on a request error", async () => {
+    const urls: string[] = [];
+    const impl = (async (url: string) => (urls.push(url), new Response('{"error":{"message":"bad schema"}}', { status: 400 }))) as unknown as typeof fetch;
+    const err = await new GeminiModelClient({ model: "gemini-3.8-flash", effort: "low", apiKey: "k", fetch: impl, fallbackModels: ["gemini-3.6-flash"] })
+      .call({ system: "", tools, messages: [] })
+      .catch((e) => e);
+    expect(urls).toHaveLength(1);
+    expect(err.code).toBe("LLM_ERROR");
+  });
+
   it("omits thinkingLevel for Gemini 2 models", async () => {
     const f = fakeFetch([{ candidates: [{ content: { parts: [{ text: "hi" }] }, finishReason: "STOP" }] }]);
     await new GeminiModelClient({ model: "gemini-2.5-flash", effort: "high", apiKey: "k", fetch: f.impl }).call({ system: "", tools, messages: [] });
@@ -134,6 +181,9 @@ describe("Genie provider selection", () => {
   });
   it("picks Gemini when only a Gemini key is set", () => {
     expect(loadConfig({ GEMINI_API_KEY: "g" }).genie).toMatchObject({ provider: "google", model: "gemini-3.8-flash", googleApiKey: "g" });
+    expect(loadConfig({ GEMINI_API_KEY: "g" }).genie.fallbackModels).toContain("gemini-3.6-flash");
+    expect(loadConfig({ GEMINI_API_KEY: "g", GENIE_FALLBACKS: "false" }).genie.fallbackModels).toEqual([]);
+    expect(loadConfig({ GEMINI_API_KEY: "g", GENIE_FALLBACK_MODELS: "a, b" }).genie.fallbackModels).toEqual(["a", "b"]);
     expect(loadConfig({ GOOGLE_API_KEY: "g" }).genie).toMatchObject({ provider: "google", googleApiKey: "g" });
   });
   it("keeps Claude when both keys are set, unless told otherwise", () => {

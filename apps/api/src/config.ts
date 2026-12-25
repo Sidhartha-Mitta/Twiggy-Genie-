@@ -33,6 +33,8 @@ const Env = z.object({
   GENIE_PROVIDER: z.enum(["auto", "anthropic", "google"]).default("auto"),
   /** Default: claude-opus-5-5 (anthropic) or gemini-3.8-flash (google). */
   GENIE_MODEL: z.string().optional(),
+  /** Gemini only: models to fall back to, in order, when the main one is overloaded. Comma-separated. */
+  GENIE_FALLBACK_MODELS: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GOOGLE_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -67,6 +69,8 @@ export type Config = {
     fallbacks: boolean;
     /** Gemini API key (google provider only). */
     googleApiKey?: string;
+    /** Gemini fallback chain (google provider only; empty when GENIE_FALLBACKS=false). */
+    fallbackModels: string[];
   };
   webDist: string;
 };
@@ -95,6 +99,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 }
 
 export const DEFAULT_MODELS = { anthropic: "claude-opus-5-5", google: "gemini-3.8-flash" } as const;
+/** Free-tier Flash models, in order of preference. Each has its own quota and capacity. */
+export const GEMINI_FALLBACKS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite"];
 
 function genieConfig(e: z.infer<typeof Env>): Config["genie"] {
   const googleApiKey = e.GEMINI_API_KEY || e.GOOGLE_API_KEY || undefined;
@@ -109,5 +115,11 @@ function genieConfig(e: z.infer<typeof Env>): Config["genie"] {
     maxSteps: e.GENIE_MAX_STEPS,
     fallbacks: e.GENIE_FALLBACKS,
     googleApiKey,
+    fallbackModels:
+      provider !== "google" || !e.GENIE_FALLBACKS
+        ? []
+        : e.GENIE_FALLBACK_MODELS !== undefined
+          ? e.GENIE_FALLBACK_MODELS.split(",").map((m) => m.trim()).filter(Boolean)
+          : GEMINI_FALLBACKS,
   };
 }

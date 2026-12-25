@@ -47,56 +47,135 @@ export interface GeminiOptions {
   effort: Effort;
   apiKey?: string;
   fetch?: typeof fetch;
+  /** Retries per model on overload before moving on (default 1). */
+  retries?: number;
+  /** Models to try, in order, when the main one is overloaded or out of quota. */
+  fallbackModels?: string[];
+}
+
+/** How long a model that was overloaded or out of quota is skipped. */
+const COOLDOWN_MS = 60_000;
+const coolingUntil = new Map<string, number>();
+/** For tests. */
+export function resetGeminiCooldowns() {
+  coolingUntil.clear();
+}
+
+class Overloaded extends Error {
+  constructor(readonly status: number) {
+    super(`overloaded (${status})`);
+  }
 }
 
 const THINKING_LEVEL: Record<Effort, string> = { low: "LOW", medium: "MEDIUM", high: "HIGH", xhigh: "XHIGH", max: "XHIGH" };
+const RETRYABLE = new Set([429, 500, 503, 504]);
+let BACKOFF_MS = 1000;
+/** For tests. */
+export function setGeminiBackoff(ms: number) {
+  BACKOFF_MS = ms;
+}
+function backoff(attempt: number, retryAfter: string | null): number {
+  const hinted = retryAfter ? Number(retryAfter) * 1000 : NaN;
+  return Number.isFinite(hinted) ? Math.min(hinted, 10_000) : BACKOFF_MS * 2 ** attempt;
+}
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => (clearTimeout(t), reject(signal.reason)), { once: true });
+  });
+}
 const REFUSALS = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"]);
 
 export class GeminiModelClient implements ModelClient {
   readonly model: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly retries: number;
 
   constructor(private readonly opts: GeminiOptions) {
     this.model = opts.model;
     this.fetchImpl = opts.fetch ?? fetch;
+    this.retries = opts.retries ?? 1;
+  }
+
+  /**
+   * The models to try for one call: the main one, then the fallbacks, skipping any that was
+   * overloaded in the last minute (unless every one was).
+   */
+  private chain(): string[] {
+    const all = [this.model, ...(this.opts.fallbackModels ?? []).filter((m) => m !== this.model)];
+    const now = Date.now();
+    const ready = all.filter((m) => (coolingUntil.get(m) ?? 0) <= now);
+    return ready.length ? ready : all;
+  }
+
+  /**
+   * Opens the stream on the first model that accepts the request. Overload (429, 500, 503, 504)
+   * and network errors are retried with backoff, then the next model is tried. All of this
+   * happens before any output has streamed, so a reply is never duplicated.
+   */
+  private async open(build: (model: string) => unknown, signal?: AbortSignal): Promise<{ res: Response; model: string }> {
+    for (const model of this.chain()) {
+      try {
+        return { res: await this.send(model, build(model), signal), model };
+      } catch (e) {
+        if (!(e instanceof Overloaded)) throw e;
+        coolingUntil.set(model, Date.now() + COOLDOWN_MS);
+      }
+    }
+    throw new DomainError("RATE_LIMITED", "Gemini is overloaded right now. Please try again in a minute.");
+  }
+
+  private async send(model: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt >= this.retries;
+      let res: Response;
+      try {
+        res = await this.fetchImpl(`${API}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": this.opts.apiKey! },
+          body: JSON.stringify(body),
+          signal,
+        });
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        if (last) throw new Overloaded(0);
+        await sleep(backoff(attempt, null), signal);
+        continue;
+      }
+      if (res.ok && res.body) return res;
+      const text = await res.text().catch(() => "");
+      if (!RETRYABLE.has(res.status)) throw httpError(res.status, text);
+      if (last) throw new Overloaded(res.status);
+      await sleep(backoff(attempt, res.headers.get("retry-after")), signal);
+    }
   }
 
   async call(req: ModelRequest): Promise<BetaMessage> {
     if (!this.opts.apiKey) {
       throw new DomainError("LLM_NOT_CONFIGURED", "Genie has no Gemini credentials. Set GEMINI_API_KEY.");
     }
-    const body = {
+    const contents = toContents(req.messages);
+    const build = (model: string) => ({
       systemInstruction: { parts: [{ text: req.system }] },
-      contents: toContents(req.messages),
+      contents,
       tools: [{ functionDeclarations: req.tools.map(toDeclaration) }],
       toolConfig: { functionCallingConfig: { mode: "AUTO" } },
       generationConfig: {
         maxOutputTokens: 32000,
         // thinkingLevel is for Gemini 3 and later; earlier models reject it.
-        ...(/^gemini-(1|2)\./.test(this.model) ? {} : { thinkingConfig: { thinkingLevel: THINKING_LEVEL[this.opts.effort] } }),
+        ...(/^gemini-(1|2)\./.test(model) ? {} : { thinkingConfig: { thinkingLevel: THINKING_LEVEL[this.opts.effort] } }),
       },
-    };
+    });
 
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${API}/${encodeURIComponent(this.model)}:streamGenerateContent?alt=sse`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": this.opts.apiKey },
-        body: JSON.stringify(body),
-        signal: req.signal,
-      });
-    } catch (e) {
-      if (req.signal?.aborted) throw e;
-      throw new DomainError("LLM_ERROR", "Could not reach the Gemini API. Try again.");
-    }
-    if (!res.ok || !res.body) throw httpError(res.status, await res.text().catch(() => ""));
+    const { res, model } = await this.open(build, req.signal);
 
     const parts: GeminiPart[] = [];
     let finishReason: string | undefined;
     let blockReason: string | undefined;
     let usage: GeminiChunk["usageMetadata"] = {};
 
-    for await (const chunk of sseChunks(res.body)) {
+    for await (const chunk of sseChunks(res.body!)) {
       if (chunk.error) throw httpError(chunk.error.code ?? 500, chunk.error.message ?? "");
       if (chunk.usageMetadata) usage = chunk.usageMetadata;
       if (chunk.promptFeedback?.blockReason) blockReason = chunk.promptFeedback.blockReason;
@@ -150,8 +229,8 @@ export class GeminiModelClient implements ModelClient {
       id: `gemini_${randomUUID()}`,
       type: "message",
       role: "assistant",
-      // The configured name, so the cost lookup matches.
-      model: this.model,
+      // The model that answered (a fallback, if the main one was busy), so cost is priced right.
+      model,
       content,
       stop_reason,
       stop_sequence: null,

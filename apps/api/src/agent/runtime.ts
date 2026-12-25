@@ -63,7 +63,7 @@ export function modelFor(ctx: AppContext): ModelClient {
   const g = ctx.config.genie;
   sharedModel ??=
     g.provider === "google"
-      ? new GeminiModelClient({ model: g.model, effort: g.effort, apiKey: g.googleApiKey })
+      ? new GeminiModelClient({ model: g.model, effort: g.effort, apiKey: g.googleApiKey, fallbackModels: g.fallbackModels })
       : new ClaudeModelClient(g);
   return sharedModel;
 }
