@@ -14,6 +14,12 @@ export interface OrderStatusEvent {
 
 /** In-process pub/sub for order status changes (feeds SSE tracking). */
 export class EventBus extends EventEmitter {
+  constructor() {
+    super();
+    // One listener per open order stream (a user may have several tabs).
+    this.setMaxListeners(0);
+  }
+
   publishOrderStatus(e: OrderStatusEvent) {
     this.emit(`order:${e.userId}`, e);
   }

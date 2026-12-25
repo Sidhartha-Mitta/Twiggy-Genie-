@@ -238,3 +238,33 @@ export const agentTurns = pgTable("agent_turns", {
   error: text("error"),
   createdAt: createdAt(),
 }, (t) => [index("agent_turns_conversation_idx").on(t.conversationId, t.turn)]);
+
+/* ----------------------------------------------------------------- group orders */
+
+/**
+ * A shared link where friends add dishes to the host's next order. Items live here until the
+ * host merges them into their own cart, where every guardrail runs again on the host's profile.
+ */
+export const groupOrderStatusEnum = pgEnum("group_order_status", ["open", "merged", "cancelled"]);
+
+export const groupOrders = pgTable("group_orders", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** The unguessable part of the share link. */
+  code: text("code").notNull().unique(),
+  hostUserId: uuid("host_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  restaurantId: text("restaurant_id").notNull().references(() => restaurants.id),
+  status: groupOrderStatusEnum("status").notNull().default("open"),
+  createdAt: createdAt(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (t) => [index("group_orders_host_idx").on(t.hostUserId, t.status)]);
+
+export const groupOrderItems = pgTable("group_order_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groupOrders.id, { onDelete: "cascade" }),
+  /** A random id the friend's browser keeps, so they can remove their own items. */
+  participantId: text("participant_id").notNull(),
+  participantName: text("participant_name").notNull(),
+  dishId: text("dish_id").notNull().references(() => dishes.id),
+  quantity: integer("quantity").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("group_order_items_group_idx").on(t.groupId)]);

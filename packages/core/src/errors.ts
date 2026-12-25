@@ -32,6 +32,8 @@ export const ERROR_CODES = [
   "CONVERSATION_BUSY",
   "LLM_NOT_CONFIGURED",
   "LLM_ERROR",
+  "GROUP_NOT_FOUND",
+  "GROUP_CLOSED",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

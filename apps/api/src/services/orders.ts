@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 import {
   CONFIRMATION_TTL_MS,
   DomainError,
@@ -197,6 +197,60 @@ export async function listOrders(ctx: AppContext, userId: string, limit = 10) {
     restaurant: { restaurant_id: r.restaurantId, name: ctx.catalog.restaurant(r.restaurantId)?.name ?? r.restaurantId },
     placed_at: r.placedAt.toISOString(),
   }));
+}
+
+export interface UsualOrder {
+  restaurant_id: string;
+  name: string;
+  orders: number;
+  last_ordered_at: string;
+  dishes: Array<{ dish_id: string; name: string; times: number; usual_quantity: number }>;
+}
+
+/**
+ * Preference memory: the user's usual orders, from their order history (cancelled orders do not
+ * count). Restaurants by how often they were ordered from, then how recently; within each, the
+ * dishes ordered most often and the quantity used last time.
+ */
+export async function usualOrders(ctx: AppContext, userId: string, limit = 3): Promise<UsualOrder[]> {
+  const rows = await ctx.db
+    .select({
+      orderId: orders.id,
+      restaurantId: orders.restaurantId,
+      placedAt: orders.placedAt,
+      dishId: orderItems.dishId,
+      name: orderItems.name,
+      quantity: orderItems.quantity,
+    })
+    .from(orders)
+    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .where(and(eq(orders.userId, userId), ne(orders.status, "CANCELLED")))
+    .orderBy(desc(orders.placedAt))
+    .limit(300);
+
+  const byRestaurant = new Map<string, { orders: Set<string>; last: Date; dishes: Map<string, { name: string; times: number; qty: number }> }>();
+  for (const r of rows) {
+    const e = byRestaurant.get(r.restaurantId) ?? { orders: new Set<string>(), last: r.placedAt, dishes: new Map() };
+    e.orders.add(r.orderId);
+    if (r.placedAt > e.last) e.last = r.placedAt;
+    const d = e.dishes.get(r.dishId) ?? { name: r.name, times: 0, qty: r.quantity }; // rows are newest first
+    d.times += 1;
+    e.dishes.set(r.dishId, d);
+    byRestaurant.set(r.restaurantId, e);
+  }
+  return [...byRestaurant.entries()]
+    .sort(([, a], [, b]) => b.orders.size - a.orders.size || b.last.getTime() - a.last.getTime())
+    .slice(0, limit)
+    .map(([restaurantId, e]) => ({
+      restaurant_id: restaurantId,
+      name: ctx.catalog.restaurant(restaurantId)?.name ?? restaurantId,
+      orders: e.orders.size,
+      last_ordered_at: e.last.toISOString(),
+      dishes: [...e.dishes.entries()]
+        .sort(([, a], [, b]) => b.times - a.times)
+        .slice(0, 3)
+        .map(([dishId, d]) => ({ dish_id: dishId, name: d.name, times: d.times, usual_quantity: d.qty })),
+    }));
 }
 
 export async function cancelOrder(ctx: AppContext, userId: string, orderId: string, reason?: string) {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { DomainError } from "@twiggy/core";
 import type { AppContext } from "../context";
 import { requireUser, user } from "../http/auth";
+import { usualOrders } from "../services/orders";
 import { getProfile } from "../services/users";
 import { buildSystemPrompt } from "./prompt";
 import { runTurn, type GenieEvent } from "./runtime";
@@ -33,7 +34,8 @@ export function genieRouter(ctx: AppContext): Router {
     const u = user(req);
     const profile = await getProfile(ctx, u.id);
     const model = ctx.genie?.model?.model ?? ctx.config.genie.model;
-    const c = await createConversation(ctx, u.id, model, buildSystemPrompt({ ...profile, name: u.isEval ? null : u.name }));
+    const usual = await usualOrders(ctx, u.id);
+    const c = await createConversation(ctx, u.id, model, buildSystemPrompt({ ...profile, name: u.isEval ? null : u.name }, usual));
     res.status(201).json({ conversation_id: c.id, title: "New chat", items: [] });
   });
 

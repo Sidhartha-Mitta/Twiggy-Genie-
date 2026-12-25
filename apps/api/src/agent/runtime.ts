@@ -22,7 +22,7 @@ import {
   type ModelClient,
 } from "./model";
 import { GeminiModelClient } from "./gemini";
-import { turnContext } from "./prompt";
+import { turnContext, type CartSummary } from "./prompt";
 import { appendMessages, getConversation, loadMessages, recordTurn } from "./store";
 import { CART_MUTATIONS, CLARIFY_TOOL, genieTools } from "./tools";
 
@@ -105,7 +105,9 @@ export async function runTurn(ctx: AppContext, input: TurnInput): Promise<TurnOu
 
     // The user's message. If Genie asked a clarifying question last turn, the answer is that
     // tool call's result (and results of calls made alongside it go back with it).
-    const context: BetaContentBlockParam = { type: "text", text: `${turnContext(ctx.now())}\n${text}` };
+    // The cart as it is now: it outlives chats and the user can edit it in the panel.
+    const cartNow = (await viewCart(ctx, userId)) as unknown as CartSummary;
+    const context: BetaContentBlockParam = { type: "text", text: `${turnContext(ctx.now(), cartNow)}\n${text}` };
     let userContent: BetaContentBlockParam[];
     if (state.awaiting) {
       userContent = [

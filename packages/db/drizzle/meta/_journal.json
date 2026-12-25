@@ -22,6 +22,13 @@
       "when": 1798035861906,
       "tag": "0002_genie_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798200223965,
+      "tag": "0003_group_orders",
+      "breakpoints": true
     }
   ]
 }
