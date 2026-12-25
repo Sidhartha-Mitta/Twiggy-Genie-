@@ -93,7 +93,22 @@ const PRICES: Record<string, [number, number, number, number]> = {
   "claude-sonnet-5-5": [2, 10, 0.1, 2.5],
   "claude-haiku-5-5": [0.1, 0.5, 0.01, 0.125],
   "claude-fable-5-2": [8, 40, 0.2, 10],
+  // Gemini (Standard tier; implicit caching has no write charge). Flash prices double on 2027-01-01.
+  "gemini-3.8-flash": [0.75, 3.75, 0.075, 0],
+  "gemini-3.6-flash": [0.75, 3.75, 0.075, 0],
+  "gemini-3-flash-preview": [0.5, 3, 0.05, 0],
+  "gemini-3.1-pro-preview": [2, 12, 0.2, 0],
+  "gemini-helium": [1.5, 7.5, 0.075, 0],
+  "gemini-4-hydrogen": [1.5, 7.5, 0.075, 0],
+  "gemini-4-neon": [3, 15, 0.15, 0],
+  "gemini-4-carbon": [4, 20, 0.2, 0],
 };
+const FLASH_2027: [number, number, number, number] = [1.5, 7.5, 0.15, 0];
+
+function priceFor(model: string): [number, number, number, number] {
+  if ((model === "gemini-3.8-flash" || model === "gemini-3.6-flash") && Date.now() >= Date.UTC(2027, 0, 1)) return FLASH_2027;
+  return PRICES[model] ?? PRICES["claude-opus-5-5"]!;
+}
 
 export interface Usage {
   inputTokens: number;
@@ -111,7 +126,7 @@ export function addUsage(total: Usage, msg: BetaMessage): void {
   const output = u.output_tokens ?? 0;
   const read = u.cache_read_input_tokens ?? 0;
   const write = u.cache_creation_input_tokens ?? 0;
-  const [pi, po, pr, pw] = PRICES[msg.model] ?? PRICES["claude-opus-5-5"]!;
+  const [pi, po, pr, pw] = priceFor(msg.model);
   total.inputTokens += input;
   total.outputTokens += output;
   total.cacheReadTokens += read;

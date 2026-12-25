@@ -198,7 +198,7 @@ in depth:
 
 | Concern | Choice |
 |---|---|
-| Model | `claude-opus-5-5`, adaptive thinking, `effort: medium` (configurable), streamed with `max_tokens` 32k. Server-side refusal fallbacks are enabled. |
+| Model | Claude by default: `claude-opus-5-5`, adaptive thinking, `effort: medium` (configurable), streamed with `max_tokens` 32k, server-side refusal fallbacks enabled. Gemini as an alternative (see below). |
 | Loop | A manual loop on the Messages API (not a framework), because the code must sit between each tool call and its execution. At most 12 model calls per message. |
 | Tools | Listed from the MCP server at the start of each turn, in a fixed order. `place_order`, `preview_order` and `cancel_order` descriptions are rewritten to say what the code enforces. Arguments are validated by the server's zod schemas. A turn cut off at `max_tokens` mid tool call, or refused, is discarded rather than run. |
 | Prompt | Built once per conversation with the user's diet, allergens, city, budget and address, then frozen. The volatile part (local time in IST, for time-of-day suggestions) goes into each user message as a `<context>` block. |
@@ -207,6 +207,24 @@ in depth:
 | Failure | Model errors become typed events (`LLM_NOT_CONFIGURED`, `RATE_LIMITED`, `LLM_ERROR`) shown in the UI. State is saved even when a turn fails, so the next message starts clean. |
 | Metrics | Each turn writes model calls, tool calls, blocked calls, tokens (input, output, cache read and write), cost and latency to `agent_turns`. The UI shows them under each reply, and the eval aggregates them. |
 | Testing | `ModelClient` is an interface. Tests and the eval harness's self-check swap in a scripted model, and run the real loop, real MCP server and real database without credentials. |
+
+### Model providers
+
+Genie runs on Claude (`ANTHROPIC_API_KEY`) or Gemini (`GEMINI_API_KEY`). With only a Gemini key set it picks Gemini
+(default `gemini-3.8-flash`); `GENIE_PROVIDER` forces either. The loop, the gates, the stored history and the metrics
+are the same for both, because the runtime only ever sees one message format. `GeminiModelClient`
+(`agent/gemini.ts`) translates at the edge:
+
+- **Out:** text, `tool_use` and `tool_result` blocks become Gemini `text`, `functionCall` and `functionResponse`
+  parts. Tool schemas go as `parametersJsonSchema`, and `effort` becomes `thinkingLevel`.
+- **In:** streamed parts become text and `tool_use` blocks; safety stops become `refusal` and `MAX_TOKENS` becomes
+  `max_tokens`, so the runtime's handling of both applies unchanged.
+- **Thought signatures:** Gemini 3+ rejects a later request if a function call comes back without the signature it
+  was issued with. The signature, with Gemini's call id, is encoded into the stored `tool_use` id, so it survives the
+  database round trip with no schema change.
+
+It calls the REST API with `fetch` rather than Google's SDK, which needs Node 22. Claude-only features (prompt
+caching breakpoints, refusal fallbacks) do not apply on Gemini, which caches implicitly.
 
 ## Data model
 

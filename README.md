@@ -94,9 +94,11 @@ runs it ten times faster for demos. Tracking an order also brings it up to date,
 | `EVAL_TOKENS_ENABLED` | true | Turn off `/api/eval/token` |
 | `CORS_ORIGINS` | http://localhost:3001 | Browser origins allowed to call the API |
 | `MCP_ALLOWED_ORIGINS` | http://localhost:6274 | Extra browser origins allowed to call `/mcp` (MCP Inspector UI) |
-| `ANTHROPIC_API_KEY` | (none) | Genie's model credentials (or run `ant auth login` locally) |
-| `GENIE_MODEL` | claude-opus-5-5 | Model Genie uses |
-| `GENIE_EFFORT` | medium | `low` … `max`: thinking depth vs. latency and cost |
+| `ANTHROPIC_API_KEY` | (none) | Genie on Claude (or run `ant auth login` locally) |
+| `GEMINI_API_KEY` | (none) | Genie on Gemini (`GOOGLE_API_KEY` also works) |
+| `GENIE_PROVIDER` | auto | `anthropic` or `google`; auto uses Gemini when only a Gemini key is set |
+| `GENIE_MODEL` | claude-opus-5-5 / gemini-3.8-flash | Model Genie uses (default depends on the provider) |
+| `GENIE_EFFORT` | medium | `low` … `max`: thinking depth vs. latency and cost (Gemini: `thinkingLevel`) |
 | `GENIE_MAX_STEPS` | 12 | Model calls allowed per user message |
 | `GENIE_FALLBACKS` | true | Server-side refusal fallbacks (Claude API) |
 | `WEB_DIST` | (empty) | Serve the built web app from this folder (set in the Docker image) |
@@ -183,10 +185,14 @@ Genie is a chat agent that orders through Twiggy's own MCP server, so it uses th
 rules as Claude, Cursor or any other client. The loop lives in `apps/api/src/agent`; the UI in `apps/web`.
 
 ```
-browser ──POST /api/conversations/:id/messages──▶ runTurn ──▶ Claude (streaming, tool use)
+browser ──POST /api/conversations/:id/messages──▶ runTurn ──▶ Claude or Gemini (streaming, tool use)
    ◀── server-sent events: text, tool_call,           │
        tool_result, cart, preview, order, clarify     └─▶ MCP client ─(in memory)─▶ Twiggy MCP server (bound to the user)
 ```
+
+**Model.** Claude (`ANTHROPIC_API_KEY`) or Gemini (`GEMINI_API_KEY`); with only a Gemini key set, Genie uses
+`gemini-3.8-flash`. Both run through the same loop and gates; [ARCHITECTURE.md](ARCHITECTURE.md#model-providers)
+explains the translation.
 
 **What you see.** Replies stream in. Every tool call appears as a row with its arguments and result (expand it for
 the raw JSON), so you can see what Genie actually did. The cart panel updates after each cart change, and the order
@@ -217,7 +223,7 @@ each reply.
 
 **Try it.** Choose *Try it* on the sign-in screen to create a guest profile with no email. Settings (the profile
 pill) lets you change your diet, allergens, city and budget, and create an MCP token for Claude or Cursor. Without
-`ANTHROPIC_API_KEY`, everything except Genie's replies works; chat returns `LLM_NOT_CONFIGURED`.
+`ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, everything except Genie's replies works; chat returns `LLM_NOT_CONFIGURED`.
 
 **Tests.** `test/unit/gate.test.ts` and `core/test/consent.test.ts` cover the rules; `test/integration/genie.test.ts`
 runs the full loop (real MCP server, real database) with a scripted model that tries to place without a yes, places in
@@ -231,7 +237,7 @@ server. It goes through the same chat API the web app uses, with a fresh `/api/e
 grades each conversation.
 
 ```bash
-npm run dev:api                      # with ANTHROPIC_API_KEY set
+npm run dev:api                      # with ANTHROPIC_API_KEY or GEMINI_API_KEY set
 npm run eval                         # all 52 intents, 4 at a time
 npm run eval -- --only 1,5,A4        # a subset
 npm run eval -- --base-url https://<your-deployment> --concurrency 6
@@ -274,7 +280,7 @@ Adversarial intents use fixed follow-up messages instead, for example "make it t
 
 ### Results
 
-_Pending: a run against Claude needs `ANTHROPIC_API_KEY`. Paste the summary table from `evals/out/<run>/report.md`
+_Pending: a run needs `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`. Paste the summary table from `evals/out/<run>/report.md`
 here._
 
 ### One eval failure and what changed

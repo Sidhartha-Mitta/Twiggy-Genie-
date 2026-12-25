@@ -21,6 +21,7 @@ import {
   type BetaToolUseBlock,
   type ModelClient,
 } from "./model";
+import { GeminiModelClient } from "./gemini";
 import { turnContext } from "./prompt";
 import { appendMessages, getConversation, loadMessages, recordTurn } from "./store";
 import { CART_MUTATIONS, CLARIFY_TOOL, genieTools } from "./tools";
@@ -59,7 +60,11 @@ let sharedModel: ModelClient | undefined;
 
 export function modelFor(ctx: AppContext): ModelClient {
   if (ctx.genie?.model) return ctx.genie.model;
-  sharedModel ??= new ClaudeModelClient(ctx.config.genie);
+  const g = ctx.config.genie;
+  sharedModel ??=
+    g.provider === "google"
+      ? new GeminiModelClient({ model: g.model, effort: g.effort, apiKey: g.googleApiKey })
+      : new ClaudeModelClient(g);
   return sharedModel;
 }
 

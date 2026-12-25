@@ -10,9 +10,9 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: ANTHROPIC_API_KEY
-        sync: false # Genie's model credentials
-      - key: GENIE_MODEL
-        value: claude-opus-5-5
+        sync: false # Genie on Claude; set this or GEMINI_API_KEY
+      - key: GEMINI_API_KEY
+        sync: false # Genie on Gemini (used when no Anthropic key is set)
       - key: GENIE_EFFORT
         value: medium
       - key: SIM_SPEED

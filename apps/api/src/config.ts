@@ -25,8 +25,17 @@ const Env = z.object({
   /** Set when running behind a proxy (Render, Fly, Railway) so rate limits see real client IPs. */
   TRUST_PROXY: bool.default(false),
   NODE_ENV: z.string().default("development"),
-  /** Genie (the web agent). Credentials: ANTHROPIC_API_KEY, or an `ant auth login` profile. */
-  GENIE_MODEL: z.string().default("claude-opus-5-5"),
+  /**
+   * Genie (the web agent). Provider "anthropic" (Claude: ANTHROPIC_API_KEY or an `ant auth login`
+   * profile) or "google" (Gemini: GEMINI_API_KEY or GOOGLE_API_KEY). "auto" picks google when a
+   * Gemini key is set and no Anthropic key is, or when GENIE_MODEL names a Gemini model.
+   */
+  GENIE_PROVIDER: z.enum(["auto", "anthropic", "google"]).default("auto"),
+  /** Default: claude-opus-5-5 (anthropic) or gemini-3.8-flash (google). */
+  GENIE_MODEL: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GOOGLE_API_KEY: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
   GENIE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
   /** Model calls allowed per user message before Genie stops and says so. */
   GENIE_MAX_STEPS: z.coerce.number().int().min(1).max(40).default(12),
@@ -50,7 +59,15 @@ export type Config = {
   evalTokenTtlMs: number;
   trustProxy: boolean;
   isProduction: boolean;
-  genie: { model: string; effort: "low" | "medium" | "high" | "xhigh" | "max"; maxSteps: number; fallbacks: boolean };
+  genie: {
+    provider: "anthropic" | "google";
+    model: string;
+    effort: "low" | "medium" | "high" | "xhigh" | "max";
+    maxSteps: number;
+    fallbacks: boolean;
+    /** Gemini API key (google provider only). */
+    googleApiKey?: string;
+  };
   webDist: string;
 };
 
@@ -72,7 +89,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     evalTokenTtlMs: e.EVAL_TOKEN_TTL_HOURS * 3_600_000,
     trustProxy: e.TRUST_PROXY,
     isProduction: e.NODE_ENV === "production",
-    genie: { model: e.GENIE_MODEL, effort: e.GENIE_EFFORT, maxSteps: e.GENIE_MAX_STEPS, fallbacks: e.GENIE_FALLBACKS },
+    genie: genieConfig(e),
     webDist: e.WEB_DIST,
+  };
+}
+
+export const DEFAULT_MODELS = { anthropic: "claude-opus-5-5", google: "gemini-3.8-flash" } as const;
+
+function genieConfig(e: z.infer<typeof Env>): Config["genie"] {
+  const googleApiKey = e.GEMINI_API_KEY || e.GOOGLE_API_KEY || undefined;
+  let provider: "anthropic" | "google";
+  if (e.GENIE_PROVIDER !== "auto") provider = e.GENIE_PROVIDER;
+  else if (e.GENIE_MODEL) provider = /^gemini/i.test(e.GENIE_MODEL) ? "google" : "anthropic";
+  else provider = googleApiKey && !e.ANTHROPIC_API_KEY ? "google" : "anthropic";
+  return {
+    provider,
+    model: e.GENIE_MODEL || DEFAULT_MODELS[provider],
+    effort: e.GENIE_EFFORT,
+    maxSteps: e.GENIE_MAX_STEPS,
+    fallbacks: e.GENIE_FALLBACKS,
+    googleApiKey,
   };
 }
