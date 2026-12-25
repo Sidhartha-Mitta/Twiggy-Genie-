@@ -368,8 +368,26 @@ fails on the old code and passes now.
 
 `Dockerfile` builds one image (Node 22) with the API, the MCP server and the Genie web app. On start it migrates and
 seeds (both idempotent), then serves the web app at `/`, the API at `/api` and MCP at `/mcp` on `$PORT`, all on one
-origin. `render.yaml` is a Render blueprint: set `DATABASE_URL` to a Neon or Supabase Postgres connection string
-(with `?sslmode=require`) and `ANTHROPIC_API_KEY` for Genie.
+origin.
+
+**One server (AWS EC2 or any Ubuntu VM).** `deploy/` runs Caddy (automatic HTTPS) in front of the app and a
+Postgres that is not reachable from outside:
+
+1. Launch an Ubuntu 24.04 instance (t3.small or larger; 20 GB disk). In its security group, allow inbound
+   TCP 22 (SSH), 80 and 443.
+2. SSH in and run:
+   ```bash
+   git clone https://github.com/<you>/<repo>.git twiggy && cd twiggy
+   bash deploy/setup.sh                      # https://<public-ip>.sslip.io, no domain needed
+   # bash deploy/setup.sh twiggy.example.com # or your own domain, A record pointing at the server
+   ```
+   It installs Docker, asks once for the Gemini key (hidden input, saved to `.env`), generates a database
+   password, builds, starts, and prints the live URLs once HTTPS answers.
+3. To update: `git pull && bash deploy/setup.sh`. The database is kept.
+
+**Render.** `render.yaml` is a Render blueprint: set `DATABASE_URL` to a Neon or Supabase Postgres connection string
+(with `?sslmode=require`) and `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` for Genie. The free plan sleeps when idle, so
+the first request after a pause takes about a minute.
 
 ## Safety rules (enforced in code, `packages/core`)
 

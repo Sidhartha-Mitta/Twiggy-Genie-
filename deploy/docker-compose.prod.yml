@@ -1,0 +1,58 @@
+# Production on one server: Caddy (HTTPS) → app (API, /mcp, Genie web app) → Postgres.
+# Started by deploy/setup.sh, which writes deploy/.env (DOMAIN, POSTGRES_PASSWORD).
+# Only Caddy is reachable from outside, on ports 80 and 443.
+name: twiggy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: twiggy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/setup.sh first}
+      POSTGRES_DB: twiggy
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U twiggy"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: ..
+    restart: unless-stopped
+    # The Gemini or Anthropic key and other settings, from the repo's .env.
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      DATABASE_URL: postgres://twiggy:${POSTGRES_PASSWORD}@postgres:5432/twiggy
+      NODE_ENV: production
+      # Caddy sets X-Forwarded-Proto, so sign-in cookies are Secure over HTTPS.
+      TRUST_PROXY: "true"
+    expose:
+      - "4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?run deploy/setup.sh first}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  pg-data:
+  caddy-data:
+  caddy-config:

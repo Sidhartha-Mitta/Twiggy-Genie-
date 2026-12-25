@@ -1,0 +1,8 @@
+# Caddy gets and renews the HTTPS certificate for $DOMAIN by itself (Let's Encrypt).
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy app:4000 {
+		# Stream Genie replies and order events (SSE) without buffering.
+		flush_interval -1
+	}
+}
